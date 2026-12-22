@@ -1,12 +1,16 @@
-# G2 status: golden paths
+# G2 results: golden paths
 
-As of 2026-12-22. **G2 is not finished.** Its exit gate needs real repositories, and those need a GitHub App in the organization.
+Run on 2026-12-22 against the real organization `Kubernetes-Internal-Dev-Platform`.
 
-| Exit gate | Status |
+| Exit gate | Result |
 |---|---|
-| The wizard produces a repository whose first pipeline is green | **Not run.** Needs the GitHub App below. `tests/e2e/golden_path.py` is ready to run it |
-| Interrupting creation at every step still produces exactly one repository | Met against a simulated GitHub: stopped before and after every call, then resumed. Not yet run against the real one |
-| A template upgrade opens a correct pull request | Merging is tested with real Git repositories. The pull request is tested only against the simulated GitHub |
+| The wizard produces a repository whose first pipeline is green | Met. `demo-fastapi-868940` was ready in 118 s, through the same API the wizard uses |
+| Interrupting creation at every step still produces exactly one repository | Met. Against a simulated GitHub it was stopped before and after every call. For `demo-worker-f783ed` the real worker was killed twice, during and after the repository step, and it finished in 175 s with one repository and one platform commit |
+| A template upgrade opens a correct pull request | Met. After a developer had changed the same files, the 1.0.0 to 1.1.0 pull request held only the template's changes, had no conflicts and passed its checks |
+
+On the real repository, a direct push to `main` was refused, and so was a merge before the checks passed. After the upgrade was merged, the catalog showed 1.1.0.
+
+The wizard's pages are tested against a simulated API. They have not been clicked through against real GitHub.
 
 ## Built
 
@@ -18,9 +22,8 @@ As of 2026-12-22. **G2 is not finished.** Its exit gate needs real repositories,
 - Every 15 minutes the platform reads which version each service's main branch uses. The catalog shows that, not what was requested.
 - Portal pages for templates, the creation wizard and upgrades.
 
-## Still to do in G2
+## Moved to later generations
 
-- Run the exit gate against real GitHub.
 - Compliance checks beyond the template version.
 - OpenTelemetry and trace IDs in the templates. They arrive with the tracing backend in G7, as a first real upgrade.
 - GitOps entries for new services arrive with deployments in G5. The release controller currently expects images signed by the pipeline on `main`; it must then also accept the pinned commits.
