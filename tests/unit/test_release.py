@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-from release import application, outcome
+from release import application, outcome, serving
 
 NEW, OLD = "ghcr.io/o/idp-x@sha256:" + "a" * 64, "ghcr.io/o/idp-x@sha256:" + "b" * 64
 RELEASE = {"commit": "c" * 40, "image": NEW, "chart_commit": "c" * 40, "values": "replicas: 2\n"}
@@ -59,3 +59,22 @@ def test_application_pins_image_settings_and_chart_together():
     assert source["targetRevision"] == RELEASE["chart_commit"]
     assert source["helm"]["values"] == f"replicas: 2\nimage: {NEW}\nversion: {'c' * 40}\n"
     assert RELEASE == before
+
+
+GOOD = [(200, "abc")] * 10
+
+
+@pytest.mark.parametrize(
+    ("replies", "expected"),
+    [
+        (GOOD, True),
+        ([(0, "Timeout")] + GOOD, True),  # recovered
+        (GOOD[1:], False),  # too few
+        (GOOD + [(0, "RemoteDisconnected")], False),  # the gateway is down
+        (GOOD + [(500, None)], False),
+        ([(200, "old")] * 10, False),  # another version is answering
+        ([], False),
+    ],
+)
+def test_serving_requires_real_replies_from_this_version(replies, expected):
+    assert serving(replies, "abc") is expected

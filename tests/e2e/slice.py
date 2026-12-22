@@ -57,7 +57,10 @@ def main():
         print(f"  {second:4d}s  {dict(counts.most_common())}")
     failed = sum(code != 200 for _, code, _ in seen)
     print(f"requests={len(seen)} failed={failed} ({failed / max(1, len(seen)):.1%})")
-    passed = result.returncode == EXIT_CODES[args.expect]
+    final = [code for at, code, _ in seen if at > seen[-1][0] - 5]
+    recovered = len(final) >= args.rate and all(code == 200 for code in final)
+    print(f"last 5 s: {len(final)} requests, {'all succeeded' if recovered else 'NOT healthy'}")
+    passed = result.returncode == EXIT_CODES[args.expect] and recovered
     print(f"{'PASS' if passed else 'FAIL'}: expected {args.expect}, exit {result.returncode}")
     return 0 if passed else 1
 

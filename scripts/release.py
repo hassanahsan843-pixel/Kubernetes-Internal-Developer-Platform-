@@ -24,6 +24,7 @@ OWNER = REPO.split("/")[0]
 REMOTE = f"https://github.com/{REPO}.git"
 KUBECONFIG = ROOT / ".kube" / "idp.yaml"
 GITOPS = ROOT / ".tmp" / "gitops"
+GATEWAY = "http://127.0.0.1:28080"
 # Images must be signed by this workflow, on this branch.
 SIGNER = f"https://github.com/{REPO}/.github/workflows/service-ci.yml@refs/heads/main"
 ISSUER = "https://token.actions.githubusercontent.com"
@@ -123,6 +124,12 @@ def outcome(app, rollout, image):
     ):
         return "healthy", "all traffic is on this version"
     return "pending", f"{phase} {message}".strip()
+
+
+def serving(replies, commit, needed=10):
+    """True when the last `needed` replies through the gateway all came from `commit`."""
+    recent = replies[-needed:]
+    return len(recent) == needed and all(reply == (200, commit) for reply in recent)
 
 
 # --- Evidence about a build ---
@@ -227,6 +234,35 @@ def kube(*args):
     return json.loads(result.stdout)
 
 
+def reachable(release, timeout=60):
+    """Call the service the way clients do. Cluster status cannot show a broken gateway."""
+    host = re.search(r"^hostname: (\S+)", release["values"], re.MULTILINE)[1]
+    request = urllib.request.Request(f"{GATEWAY}/readyz", headers={"Host": host})
+    deadline, replies = time.monotonic() + timeout, []
+    while time.monotonic() < deadline:
+        try:
+            with urllib.request.urlopen(request, timeout=5) as response:
+                replies.append((response.status, response.headers.get("X-App-Version")))
+        except urllib.error.HTTPError as error:
+            replies.append((error.code, None))
+        except OSError as error:
+            replies.append((0, type(error).__name__))
+        if serving(replies, release["commit"]):
+            return True, "clients reach this version"
+        time.sleep(0.3)
+    return False, f"clients cannot reach this version through the gateway: {replies[-1:]}"
+
+
+def settle(service, env, release, timeout):
+    """A release counts as healthy only if the cluster and real requests both agree."""
+    result, detail = observe(service, env, release["image"], timeout)
+    if result != "healthy":
+        return result, detail
+    ok, detail = reachable(release)
+    log(f"  {'healthy' if ok else 'failed'}: {detail}")
+    return ("healthy" if ok else "failed"), detail
+
+
 def observe(service, env, image, timeout):
     """Wait for a result. Time without contact with the cluster does not count."""
     deadline, last = time.monotonic() + timeout, None
@@ -275,7 +311,7 @@ def deploy(service, env, sha, timeout):
     log("deployment committed to gitops" if pushed else "already committed; continuing to watch")
 
     began = time.monotonic()
-    result, detail = observe(service, env, image, timeout)
+    result, detail = settle(service, env, release, timeout)
     record = {
         "time": f"{datetime.now(UTC):%Y-%m-%dT%H:%M:%SZ}",
         "commit": commit,
@@ -314,7 +350,7 @@ def deploy(service, env, sha, timeout):
         trailers | {"Reason": " ".join(detail.split()), "Restored-Image": good["image"]},
     )
     log(f"rollback to {good['commit'][:7]} committed")
-    result, detail = observe(service, env, good["image"], timeout)
+    result, detail = settle(service, env, good, timeout)
     if result != "healthy":
         log(f"ROLLBACK FAILED: {detail}. A person must act.")
         return 3
