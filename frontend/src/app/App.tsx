@@ -6,6 +6,7 @@ import { AuditLog } from "../features/AuditLog";
 import { Catalog } from "../features/Catalog";
 import { CreateService, CreationProgress } from "../features/CreateService";
 import { Dashboard } from "../features/Dashboard";
+import { Environments, ResourceExplorer } from "../features/Environments";
 import { Login } from "../features/Login";
 import { PipelineRun, Pipelines } from "../features/Pipelines";
 import { RegisterApplication } from "../features/RegisterApplication";
@@ -18,7 +19,7 @@ import { useMutation } from "@tanstack/react-query";
 
 const TITLES: [string, string][] = [
   ["/applications", "Applications"], ["/teams", "Teams"], ["/audit", "Audit log"],
-  ["/pipelines", "Pipelines"], ["/templates", "Templates"], ["/creations", "Create a service"], ["/settings", "Settings"], ["/login", "Sign in"], ["/", "Overview"],
+  ["/pipelines", "Pipelines"], ["/environments", "Environments"], ["/services", "Resources"], ["/templates", "Templates"], ["/creations", "Create a service"], ["/settings", "Settings"], ["/login", "Sign in"], ["/", "Overview"],
 ];
 
 export function App() {
@@ -51,6 +52,7 @@ function Shell({ me }: { me: Me }) {
     ["/", "Overview", can(me, "catalog.read")],
     ["/applications", "Applications", can(me, "catalog.read")],
     ["/pipelines", "Pipelines", can(me, "catalog.read")],
+    ["/environments", "Environments", can(me, "catalog.read")],
     ["/templates", "Templates", can(me, "catalog.read")],
     ["/teams", "Teams", can(me, "catalog.read")],
     ["/audit", "Audit log", can(me, "audit.read")],
@@ -95,6 +97,8 @@ function Shell({ me }: { me: Me }) {
               <Route path="/creations/:id" element={<CreationProgress me={me} />} />
               <Route path="/pipelines" element={<Pipelines />} />
               <Route path="/pipelines/:id" element={<PipelineRun me={me} />} />
+              <Route path="/environments" element={<Environments />} />
+              <Route path="/services/:id/environments/:environment" element={<ResourceExplorer />} />
               <Route path="/templates" element={<Templates me={me} />} />
               <Route path="/teams" element={<Teams me={me} />} />
               <Route path="/teams/:id" element={<TeamPage me={me} />} />

@@ -1,3 +1,4 @@
+{{- if eq .Values.workload "web" }}
 {{- $sel := printf "namespace=%q,app=%q,rollouts_pod_template_hash=\"{{args.hash}}\"" .Release.Namespace .Release.Name }}
 # Each query returns nothing until the new version has served enough requests.
 # An empty result is inconclusive: it neither passes nor fails, so the rollout pauses.
@@ -32,3 +33,4 @@ spec:
           query: |
             histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{ {{- $sel }}}[30s])))
               and on() (sum(increase(http_requests_total{ {{- $sel }}}[30s])) >= {{ .Values.gate.minRequests }})
+{{- end }}

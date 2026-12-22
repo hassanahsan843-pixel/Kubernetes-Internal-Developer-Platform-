@@ -1,17 +1,39 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
-  "required": ["image", "hostname", "resources"],
+  "required": ["image", "resources"],
+  "if": {"properties": {"workload": {"const": "web"}}},
+  "then": {"properties": {"hostname": {"minLength": 1}}},
   "properties": {
     "image": {"type": "string", "pattern": "^ghcr\\.io/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$"},
-    "hostname": {"type": "string", "pattern": "^[a-z0-9.-]+$"},
+    "hostname": {"type": "string", "pattern": "^[a-z0-9.-]*$"},
+    "workload": {"enum": ["web", "worker"]},
+    "autoscaling": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "min": {"type": "integer", "minimum": 2, "maximum": 10},
+        "max": {"type": "integer", "minimum": 2, "maximum": 10},
+        "cpuPercent": {"type": "integer", "minimum": 20, "maximum": 90},
+        "scaleDownSeconds": {"type": "integer", "minimum": 0, "maximum": 3600}
+      }
+    },
     "replicas": {"type": "integer", "minimum": 1, "maximum": 10},
     "resources": {
       "type": "object",
       "required": ["requests", "limits"],
       "properties": {
-        "requests": {"type": "object", "required": ["cpu", "memory"]},
-        "limits": {"type": "object", "required": ["memory"]}
+        "requests": {
+          "type": "object",
+          "required": ["cpu", "memory"],
+          "properties": {"cpu": {"type": ["string", "number"], "pattern": "^[0-9.]+(m|Ki|Mi|Gi)?$"}, "memory": {"type": ["string", "number"], "pattern": "^[0-9.]+(m|Ki|Mi|Gi)?$"}}
+        },
+        "limits": {
+          "type": "object",
+          "required": ["memory"],
+          "properties": {"cpu": {"type": ["string", "number"], "pattern": "^[0-9.]+(m|Ki|Mi|Gi)?$"}, "memory": {"type": ["string", "number"], "pattern": "^[0-9.]+(m|Ki|Mi|Gi)?$"}}
+        }
       }
     }
   }

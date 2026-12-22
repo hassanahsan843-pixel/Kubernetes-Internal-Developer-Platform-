@@ -1,11 +1,11 @@
-# G3 status: CI and artifacts
+# G3 results: CI and artifacts
 
-Run on 2026-12-22. G3 is built. It is not closed, because the platform cannot yet read the organization's private images.
+Run on 2026-12-22 against the real organization. The exit gate is met.
 
 | Exit gate | Status |
 |---|---|
 | Planted secret, vulnerable dependency, insecure code and failing test each block the build | Met on the real `demo-fastapi-868940`. Each pull request failed at the intended job and built no image (`tests/e2e/gates.py`) |
-| An unsigned image is never deployable | The verifier is proven on real images: ours passed, and unsigned, wrong commit, wrong repository, wrong pipeline, missing, and signed without evidence were all refused (`tests/e2e/evidence.py`). **Not yet run on an organization image.** Deployments arrive in G5 and must require a verified artifact |
+| An unsigned image is never deployable | The verifier is proven on real images: ours passed, and unsigned, wrong commit, wrong repository, wrong pipeline, missing, and signed without evidence were all refused (`tests/e2e/evidence.py`). In the organization, `demo-fastapi-868940` at `8dc1451` was verified as signed by the pipeline of template 1.2.0, and four images built before evidence was required were rejected. Deployments arrive in G5 and must require a verified artifact |
 | Missed webhooks are recovered by polling | Met. GitHub has never sent this platform a notification, and every run was recorded, including those from before this feature. A test recovers 250 missed runs |
 | The rebuild comparison passes | Met for `sample-api` and the FastAPI template: two uncached builds, no file different (`scripts/check_rebuild.py`). The worker template was not compared |
 
@@ -27,7 +27,7 @@ The App was given **Packages: read**, and its token carries it, but the registry
 2. Run `python scripts/registry_token.py` and paste it. The script refuses any other scope.
 3. Run `docker compose up -d --wait`.
 
-The key belongs to the person who made it and must be replaced when it expires. Until then, images stay pending and cannot be used. The App's Packages permission is not needed and can be set back to **No access**.
+The key belongs to the person who made it and must be replaced when it expires. Without it, images stay pending and cannot be used. The App's Packages permission is not needed and can be set back to **No access**.
 
 ## Differences from the plan
 
@@ -39,3 +39,5 @@ The key belongs to the person who made it and must be replaced when it expires. 
 ## Watch
 
 Registering an application had a p95 of 256 and 281 ms in two undisturbed runs, against a limit of 300 ms. It reached 534 ms while two images were being built on the same computer.
+
+Checking one image took 14 to 50 s, because Cosign runs four times. That delays a deployment but not the portal.

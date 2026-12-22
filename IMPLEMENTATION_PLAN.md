@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | M1, G1 and G2 done. G3 built, one check waits for a key to read images. Results: [G0](docs/engineering/g0-results.md), [M1](docs/engineering/m1-results.md), [G1](docs/engineering/g1-results.md), [G2](docs/engineering/g2-results.md), [G3](docs/engineering/g3-status.md) |
+| Status | M1 and G1 to G3 done, G4 in progress. Results: [G0](docs/engineering/g0-results.md), [M1](docs/engineering/m1-results.md), [G1](docs/engineering/g1-results.md), [G2](docs/engineering/g2-results.md), [G3](docs/engineering/g3-results.md) |
 | Baseline date | 2026-12-22 (tool versions and machine state were checked on this date) |
 | Working name | `idp`. The brief mentions `devtron.ai`; Devtron is an existing product in this same space, so choose your own name before publishing. |
 

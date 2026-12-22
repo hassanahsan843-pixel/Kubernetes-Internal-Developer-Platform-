@@ -9,6 +9,7 @@ from app.audit import service as audit
 from app.auth import models as auth
 from app.core import idempotency
 from app.creations import models as creations
+from app.environments import models as environments
 from app.pipelines import models as pipelines
 from app.teams import models as teams
 from app.templates import models as templates
@@ -21,6 +22,7 @@ __all__ = [
     "auth",
     "creations",
     "idempotency",
+    "environments",
     "pipelines",
     "teams",
     "templates",

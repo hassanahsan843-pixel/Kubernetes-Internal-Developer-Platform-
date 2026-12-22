@@ -1,0 +1,47 @@
+{{- $namespace := printf "%s-%s" .Values.service .Values.environment }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $namespace }}
+  labels:
+    idp/service: {{ .Values.service }}
+    idp/environment: {{ .Values.environment }}
+    pod-security.kubernetes.io/enforce: restricted
+  # Removing the entry from Git must never delete a running service.
+  annotations: {argocd.argoproj.io/sync-options: Prune=false}
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata: {name: environment, namespace: {{ $namespace }}}
+spec:
+  hard: {{ toJson (index .Values.quotas .Values.environment) }}
+---
+apiVersion: v1
+kind: LimitRange
+metadata: {name: environment, namespace: {{ $namespace }}}
+spec:
+  limits:
+    - type: Container
+      defaultRequest: {cpu: 50m, memory: 64Mi}
+      default: {memory: 128Mi}
+      max: {memory: 1Gi}
+---
+# Nothing in or out unless another policy allows it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny, namespace: {{ $namespace }}}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: allow-dns, namespace: {{ $namespace }}}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]

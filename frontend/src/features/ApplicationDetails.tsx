@@ -1,3 +1,4 @@
+import { ServiceEnvironments } from "./Environments";
 import { useQuery } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router";
@@ -53,13 +54,14 @@ export function ApplicationDetails({ me }: { me: Me }) {
             </div>
             {adding && <ServiceForm app={app} close={() => setAdding(false)} />}
             {app.services.length ? (
-              <Table head={["Service", "Runtime", "Tier", "Template", "Repository"]}>
+              <Table head={["Service", "Runtime", "Tier", "Template", "Environments", "Repository"]}>
                 {app.services.map((service) => (
                   <tr key={service.id}>
                     <td className="font-mono">{service.slug}</td>
                     <td>{RUNTIMES[service.runtime as keyof typeof RUNTIMES]}</td>
                     <td>{service.tier}</td>
                     <td><TemplateCell appId={app.id} service={service} mayEdit={mayEdit} /></td>
+                    <td><ServiceEnvironments service={service.id} /></td>
                     <td className="space-x-4">
                       {service.repository_url && <a href={service.repository_url} className="link" aria-label={`Repository of ${service.slug}`}>Open</a>}
                       {service.creation_id && <Link to={`/creations/${service.creation_id}`} className="link" aria-label={`Creation progress of ${service.slug}`}>Progress</Link>}

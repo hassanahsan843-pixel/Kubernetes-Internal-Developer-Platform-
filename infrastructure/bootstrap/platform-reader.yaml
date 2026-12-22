@@ -1,0 +1,32 @@
+# How the platform sees the cluster. It can look, but never change anything or read Secrets.
+apiVersion: v1
+kind: Namespace
+metadata: {name: idp-system}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: platform-reader, namespace: idp-system}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Secret
+type: kubernetes.io/service-account-token
+metadata:
+  name: platform-reader
+  namespace: idp-system
+  annotations: {kubernetes.io/service-account.name: platform-reader}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: platform-reader}
+rules:
+  - {apiGroups: [""], resources: [namespaces, pods, events, resourcequotas], verbs: [get, list, watch]}
+  - {apiGroups: [apps], resources: [deployments], verbs: [get, list, watch]}
+  - {apiGroups: [autoscaling], resources: [horizontalpodautoscalers], verbs: [get, list, watch]}
+  - {apiGroups: [argoproj.io], resources: [rollouts, applications], verbs: [get, list, watch]}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: platform-reader}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: platform-reader}
+subjects: [{kind: ServiceAccount, name: platform-reader, namespace: idp-system}]

@@ -24,6 +24,7 @@ beforeEach(() => {
     "GET /teams": { body: { items: [TEAM], next_cursor: null } },
     "GET /applications": { body: { items: [APP], next_cursor: null } },
     "GET /applications/a1": { body: APP, etag: '"1"' },
+    "GET /environments": { body: [] },
     "GET /dashboard": { body: { applications: { active: 2 } } },
   };
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
@@ -224,4 +225,28 @@ test("a rejected image says why and that it cannot be deployed", async () => {
   open("/pipelines/r1");
   expect(await screen.findByText("The image has no valid signature.")).toBeTruthy();
   expect(screen.getByText("This image cannot be deployed.")).toBeTruthy();
+});
+
+const RESOURCES = {
+  service: "shop-api", application_id: "a1", state: "running", observed_at: "2026-01-01T00:00:00Z", namespace: "shop-api-dev",
+  workload: { kind: "Rollout", phase: "degraded", message: "", desired: 2, ready: 1, image: "ghcr.io/x" },
+  pods: [{ name: "pod-1", node: "n1", phase: "Running", ready: false, restarts: 3, problem: "Last stop: OOMKilled", started_at: null }],
+  autoscaler: null, quotas: [{ resource: "requests.cpu", used: "100m", limit: "1" }], warnings: [], sync: { status: "OutOfSync", health: "Degraded", revision: "" },
+};
+
+test("the resource explorer names what is wrong", async () => {
+  replies["GET /services/s1/environments/dev/resources"] = { body: RESOURCES };
+  open("/services/s1/environments/dev");
+  expect(await screen.findByText("Not healthy")).toBeTruthy();
+  expect(screen.getByText("1 of 2")).toBeTruthy();
+  expect(screen.getByText("Last stop: OOMKilled")).toBeTruthy();
+  expect(screen.getByText("No, it differs from Git")).toBeTruthy();
+});
+
+test("an unreachable cluster is shown as unknown, never as broken", async () => {
+  replies["GET /services/s1/environments/dev/resources"] = { body: { ...RESOURCES, state: "unknown", workload: null, pods: [] } };
+  open("/services/s1/environments/dev");
+  expect(await screen.findByText("Unknown")).toBeTruthy();
+  expect(screen.getByText(/may be working normally/)).toBeTruthy();
+  expect(screen.queryByText("Not deployed")).toBeNull();
 });

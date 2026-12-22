@@ -95,6 +95,29 @@ def application(service, env, release):
     }
 
 
+def environment(service, env, chart_commit):
+    """The Argo CD Application for the limits and isolation around a service."""
+    return {
+        "apiVersion": "argoproj.io/v1alpha1",
+        "kind": "Application",
+        "metadata": {"name": f"environment-{service}-{env}", "namespace": "argocd"},
+        "spec": {
+            "project": "default",
+            "source": {
+                "repoURL": REMOTE,
+                "targetRevision": chart_commit,
+                "path": "charts/idp-environment",
+                "helm": {"values": f"service: {service}\nenvironment: {env}\n"},
+            },
+            "destination": {
+                "server": "https://kubernetes.default.svc",
+                "namespace": f"{service}-{env}",
+            },
+            "syncPolicy": {"automated": {"selfHeal": True, "prune": True}},
+        },
+    }
+
+
 def outcome(app, rollout, image):
     """Judge a release from cluster state: 'pending', 'healthy' or 'failed'.
 
@@ -328,8 +351,11 @@ def deploy(service, env, sha, timeout, override=None):
         if state["known_good"] != release:
             state["known_good"] = release
             state["history"].append(record | {"result": "succeeded"})
+            # Isolation follows a release that brings its own "allow" rule. The other way
+            # round, the namespace would refuse all traffic in between.
+            around = {f"apps/environment-{service}-{env}.json": environment(service, env, commit)}
             commit_gitops(
-                {state_file: state},
+                {state_file: state} | around,
                 f"Record {service} {commit[:7]} as known good in {env}",
                 trailers,
             )

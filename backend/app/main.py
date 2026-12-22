@@ -8,6 +8,7 @@ from app.core import errors
 from app.core.context import RequestContext, configure_logging
 from app.core.db import DbSession
 from app.creations.router import router as creations
+from app.environments.router import router as environments
 from app.pipelines.router import router as pipelines
 from app.pipelines.webhooks import router as webhooks
 from app.teams.router import router as teams
@@ -24,7 +25,8 @@ app.add_middleware(RequestContext)
 
 api = APIRouter(prefix="/api/v1")
 for router in (
-    auth, users, teams, applications, templates, creations, upgrades, pipelines, webhooks, audit,
+    auth, users, teams, applications, templates, creations, upgrades, pipelines, webhooks,
+    environments, audit,
     jobs,
 ):  # fmt: skip
     api.include_router(router)

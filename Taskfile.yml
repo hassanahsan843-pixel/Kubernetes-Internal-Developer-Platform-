@@ -37,6 +37,7 @@ tasks:
     cmds:
       - task: install-all
       - kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" apply -f "{{.ROOT_DIR}}/infrastructure/bootstrap/gateway.yaml"
+      - kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" apply -f "{{.ROOT_DIR}}/infrastructure/bootstrap/platform-reader.yaml"
       - kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" apply -f "{{.ROOT_DIR}}/infrastructure/bootstrap/root-app.yaml"
       - kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" -n monitoring create configmap dashboard-services --from-file="{{.ROOT_DIR}}/observability/dashboards" --dry-run=client -o yaml | kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" apply -f -
       - kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" -n monitoring label configmap dashboard-services grafana_dashboard=1 --overwrite
@@ -47,6 +48,7 @@ tasks:
       - {task: install, vars: {NAME: argocd, NS: argocd, CHART: argo-cd --repo https://argoproj.github.io/argo-helm --version 10.20.13, VALUES: argocd}}
       - {task: install, vars: {NAME: rollouts, NS: argo-rollouts, CHART: argo-rollouts --repo https://argoproj.github.io/argo-helm --version 2.44.2, VALUES: rollouts}}
       - {task: install, vars: {NAME: monitoring, NS: monitoring, CHART: kube-prometheus-stack --repo https://prometheus-community.github.io/helm-charts --version 96.9.3, VALUES: monitoring}}
+      - {task: install, vars: {NAME: metrics-server, NS: kube-system, CHART: metrics-server --repo https://kubernetes-sigs.github.io/metrics-server/ --version 3.14.0, VALUES: metrics-server}}
       - {task: install, vars: {NAME: eg, NS: envoy-gateway-system, CHART: "oci://docker.io/envoyproxy/gateway-helm --version v1.10.1"}}
 
   install:

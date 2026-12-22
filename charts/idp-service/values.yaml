@@ -1,7 +1,9 @@
 image: ""          # Full reference including the digest. Required.
 version: ""        # Source commit
-replicas: 2
-hostname: ""       # Required
+workload: web      # web: canary releases behind the gateway. worker: no incoming traffic
+replicas: 2        # Ignored when autoscaling is on
+autoscaling: {enabled: false, min: 2, max: 10, cpuPercent: 70, scaleDownSeconds: 300}
+hostname: ""       # Required for web
 resources: {}      # Requests and limits are required
 canary:
   steps: [25, 50]

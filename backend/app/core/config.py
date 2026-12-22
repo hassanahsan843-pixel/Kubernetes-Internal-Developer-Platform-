@@ -25,6 +25,11 @@ class Settings(BaseSettings):
     # A classic token with only read:packages. The registry does not accept GitHub Apps.
     registry_token: SecretStr = SecretStr("")
     github_webhook_secret: SecretStr = SecretStr("")  # empty means webhooks are refused
+    # A cluster account that can only read. Empty means every environment shows as unknown.
+    cluster_url: str = ""
+    cluster_name: str = "localhost"  # the name in the cluster's certificate
+    cluster_ca: str = ""  # base64
+    cluster_token: SecretStr = SecretStr("")
     template_source: str = (
         "https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-.git"
     )
