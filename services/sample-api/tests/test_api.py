@@ -18,6 +18,11 @@ def test_item_price():
     assert response.headers["X-App-Version"] == "dev"
 
 
+@pytest.mark.parametrize("item_id", range(10))
+def test_every_kind_of_item_has_a_price(item_id):
+    assert client.get(f"/items/{item_id}").status_code == 200
+
+
 def test_rejects_invalid_id():
     assert client.get("/items/-1").status_code == 422
 

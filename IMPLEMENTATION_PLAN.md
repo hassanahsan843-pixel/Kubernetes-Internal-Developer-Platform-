@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | G0 in progress. Results: [docs/engineering/g0-results.md](docs/engineering/g0-results.md) |
+| Status | M1 done, G1 in progress. Results: [G0](docs/engineering/g0-results.md), [M1](docs/engineering/m1-results.md) |
 | Baseline date | 2026-12-22 (tool versions and machine state were checked on this date) |
 | Working name | `idp`. The brief mentions `devtron.ai`; Devtron is an existing product in this same space, so choose your own name before publishing. |
 
