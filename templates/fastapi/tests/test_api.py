@@ -1,7 +1,10 @@
+import json
+import logging
+
 import pytest
 from fastapi.testclient import TestClient
 
-from app.main import app
+from app.main import REQUEST_ID, JsonFormatter, app
 
 client = TestClient(app, raise_server_exceptions=False)
 
@@ -22,3 +25,16 @@ def test_metrics_use_route_template():
     body = client.get("/metrics").text
     assert 'route="/hello/{name}"' in body
     assert "Grace" not in body
+
+
+def test_request_id_is_kept_when_valid_and_replaced_when_not():
+    kept = client.get("/hello/Ada", headers={"X-Request-ID": "caller-12345678"})
+    assert kept.headers["X-Request-ID"] == "caller-12345678"
+    replaced = client.get("/hello/Ada", headers={"X-Request-ID": "bad id"})
+    assert len(replaced.headers["X-Request-ID"]) == 32
+
+
+def test_logs_carry_the_request_id():
+    REQUEST_ID.set("log-12345678")
+    record = logging.LogRecord("t", logging.INFO, "", 0, "hi", None, None)
+    assert json.loads(JsonFormatter().format(record))["request_id"] == "log-12345678"

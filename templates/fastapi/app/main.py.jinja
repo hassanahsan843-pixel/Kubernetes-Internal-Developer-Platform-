@@ -3,13 +3,17 @@
 import json
 import logging
 import os
+import re
 import sys
 import time
+import uuid
+from contextvars import ContextVar
 
 from fastapi import FastAPI, Request, Response
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 
 VERSION = os.environ.get("APP_VERSION", "dev")
+REQUEST_ID: ContextVar[str] = ContextVar("request_id", default="")
 
 REQUESTS = Counter("http_requests_total", "HTTP requests", ["method", "route", "code"])
 LATENCY = Histogram("http_request_duration_seconds", "HTTP request duration", ["method", "route"])
@@ -22,6 +26,7 @@ class JsonFormatter(logging.Formatter):
             "level": record.levelname,
             "service": "{{ service }}",
             "version": VERSION,
+            "request_id": REQUEST_ID.get(),
             "message": record.getMessage(),
         }
         if record.exc_info:
@@ -39,11 +44,16 @@ app = FastAPI(title="{{ service }}", version=VERSION)
 @app.middleware("http")
 async def measure(request: Request, call_next):
     start = time.perf_counter()
+    # Reuse the caller's ID, so one request can be followed across services.
+    given = request.headers.get("x-request-id", "")
+    request_id = given if re.fullmatch(r"[A-Za-z0-9-]{8,64}", given) else uuid.uuid4().hex
+    REQUEST_ID.set(request_id)
     code = 500  # An unhandled exception reaches the client as a 500.
     try:
         response = await call_next(request)
         code = response.status_code
         response.headers["X-App-Version"] = VERSION
+        response.headers["X-Request-ID"] = request_id
         return response
     finally:
         # Use the route template, not the raw path, to keep label values bounded.
