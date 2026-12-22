@@ -5,7 +5,9 @@
     "chart_commit": "48913ceb808a36dd6553d2319e2be6f7b5b57f71",
     "values": "# Development settings for sample-api. Released together with the image.\nreplicas: 2\nhostname: sample-api.idp.localhost\nresources:\n  requests: {cpu: 50m, memory: 96Mi}\n  limits: {cpu: 500m, memory: 192Mi}\n"
   },
-  "blocked": [],
+  "blocked": [
+    "ghcr.io/hassanahsan843-pixel/idp-sample-api@sha256:c947ce315713468f3241346ba6cac199320a1b4a0dae106beca327a52569f831"
+  ],
   "history": [
     {
       "time": "2026-12-22T14:42:43Z",
@@ -22,6 +24,15 @@
       "seconds": 168,
       "detail": "all traffic is on this version",
       "result": "succeeded"
+    },
+    {
+      "time": "2026-12-22T14:58:25Z",
+      "commit": "16510da1be2e771cd4b1f201439c15c033dc26a4",
+      "image": "ghcr.io/hassanahsan843-pixel/idp-sample-api@sha256:c947ce315713468f3241346ba6cac199320a1b4a0dae106beca327a52569f831",
+      "seconds": 507,
+      "detail": "no result within 420 s: Paused InconclusiveAnalysisRun",
+      "result": "rolled_back",
+      "rolled_back_to": "48913ceb808a36dd6553d2319e2be6f7b5b57f71"
     }
   ]
 }
