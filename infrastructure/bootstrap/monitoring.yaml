@@ -20,4 +20,7 @@ grafana:
   grafana.ini:
     auth.anonymous: {enabled: true, org_role: Viewer}
     auth: {disable_login_form: true}
+    # Start without downloading optional plugins, which slowed startup until it was killed.
+    plugins: {preinstall_disabled: true}
+    analytics: {check_for_updates: false, check_for_plugin_updates: false, reporting_enabled: false}
   resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 384Mi}}

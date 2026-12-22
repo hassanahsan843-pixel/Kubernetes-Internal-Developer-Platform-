@@ -129,8 +129,9 @@ def outcome(app, rollout, image):
 
 
 def find_commit(service, sha):
-    query = f"repos/{REPO}/actions/workflows/{service}.yml/runs?branch=main&event=push&status=success&per_page=1"
-    runs = json.loads(run("gh", "api", query + (f"&head_sha={sha}" if sha else "")).stdout)
+    query = "branch=main&event=push&status=success&per_page=1" + (f"&head_sha={sha}" if sha else "")
+    path = f"repos/{REPO}/actions/workflows/{service}.yml/runs?{query}"
+    runs = json.loads(run("gh", "api", path).stdout)
     if not runs["workflow_runs"]:
         raise ReleaseError("no successful build found" + (f" for {sha}" if sha else ""))
     return runs["workflow_runs"][0]["head_sha"]
