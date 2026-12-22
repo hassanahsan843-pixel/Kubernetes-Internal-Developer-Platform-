@@ -68,5 +68,5 @@ def metrics() -> Response:
 
 
 @app.get("/items/{item_id}")
-def get_item(item_id: int = Path(ge=0, le=10_000)) -> dict[str, int]:
-    return {"id": item_id, "price_cents": price(item_id)}
+def get_item(item_id: int = Path(ge=0, le=10_000)) -> dict[str, int | str]:
+    return {"id": item_id, "price_cents": price(item_id), "currency": "USD"}

@@ -14,7 +14,7 @@ def test_health(path):
 def test_item_price():
     response = client.get("/items/3")
     assert response.status_code == 200
-    assert response.json() == {"id": 3, "price_cents": 875}
+    assert response.json() == {"id": 3, "price_cents": 875, "currency": "USD"}
     assert response.headers["X-App-Version"] == "dev"
 
 
