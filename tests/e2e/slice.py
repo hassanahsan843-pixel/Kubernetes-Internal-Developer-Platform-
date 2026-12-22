@@ -23,6 +23,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--expect", required=True, choices=EXIT_CODES)
     parser.add_argument("--sha")
+    parser.add_argument("--override-block", metavar="REASON", help="release a blocked image")
     parser.add_argument("--rate", type=int, default=20, help="requests per second")
     args = parser.parse_args()
     start, stop, seen = time.monotonic(), threading.Event(), []
@@ -45,7 +46,9 @@ def main():
     for _ in range(4):
         threading.Thread(target=client, daemon=True).start()
     command = [sys.executable, ROOT / "scripts/release.py", "--service", "sample-api"]
-    result = subprocess.run(command + (["--sha", args.sha] if args.sha else []), check=False)
+    command += ["--sha", args.sha] if args.sha else []
+    command += ["--override-block", args.override_block] if args.override_block else []
+    result = subprocess.run(command, check=False)
     time.sleep(5)
     stop.set()
 

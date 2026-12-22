@@ -1,0 +1,34 @@
+from fastapi import APIRouter, FastAPI
+from sqlalchemy import text
+
+from app.applications.router import router as applications
+from app.audit.router import router as audit
+from app.auth.router import router as auth
+from app.core import errors
+from app.core.context import RequestContext, configure_logging
+from app.core.db import DbSession
+from app.teams.router import router as teams
+from app.users.router import router as users
+from app.workers.router import router as jobs
+
+configure_logging()
+app = FastAPI(title="Internal Developer Platform", version="0.1.0", docs_url="/api/docs",
+              redoc_url=None, openapi_url="/api/openapi.json")  # fmt: skip
+errors.install(app)
+app.add_middleware(RequestContext)
+
+api = APIRouter(prefix="/api/v1")
+for router in (auth, users, teams, applications, audit, jobs):
+    api.include_router(router)
+app.include_router(api)
+
+
+@app.get("/healthz", tags=["health"])
+def healthz() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@app.get("/readyz", tags=["health"])
+def readyz(session: DbSession) -> dict[str, str]:
+    session.execute(text("SELECT 1"))
+    return {"status": "ready"}

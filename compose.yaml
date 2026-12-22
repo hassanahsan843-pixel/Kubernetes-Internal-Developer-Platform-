@@ -1,0 +1,90 @@
+# The control plane on this machine. Create the settings first: python scripts/dev_env.py
+name: idp-control
+
+x-backend: &backend
+  build: {context: backend, target: runtime}
+  image: idp-backend:dev
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  environment: &backend-env
+    IDP_DATABASE_URL: postgresql://idp_app:${IDP_DB_APP_PASSWORD:?run scripts/dev_env.py}@postgres:5432/idp
+    IDP_OIDC_CLIENT_SECRET: ${IDP_OIDC_CLIENT_SECRET}
+    IDP_COOKIE_KEY: ${IDP_COOKIE_KEY}
+    IDP_BOOTSTRAP_ADMIN_EMAIL: admin@idp.test
+
+services:
+  postgres:
+    image: postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    mem_limit: 512m
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      IDP_DB_OWNER_PASSWORD: ${IDP_DB_OWNER_PASSWORD}
+      IDP_DB_APP_PASSWORD: ${IDP_DB_APP_PASSWORD}
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD}
+    volumes:
+      - postgres:/var/lib/postgresql
+      - ./infrastructure/dev/postgres-init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    ports: ["127.0.0.1:25432:5432"]
+    healthcheck:
+      # Over TCP: the server that runs the init script listens only on a socket.
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.3
+    command: [start-dev, --import-realm]
+    mem_limit: 1g
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD}
+      KC_HOSTNAME: http://localhost:28180
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HEALTH_ENABLED: "true"
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
+      IDP_OIDC_CLIENT_SECRET: ${IDP_OIDC_CLIENT_SECRET}
+      IDP_TEST_USER_PASSWORD: ${IDP_TEST_USER_PASSWORD}
+    volumes: ["./infrastructure/dev/realm.json:/opt/keycloak/data/import/realm.json:ro"]
+    ports: ["127.0.0.1:28180:8080"]
+    depends_on: {postgres: {condition: service_healthy}}
+    healthcheck:
+      test: [CMD-SHELL, "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+
+  migrate:
+    <<: *backend
+    command: [python, -m, alembic, upgrade, head]
+    environment:
+      IDP_MIGRATION_URL: postgresql://idp_owner:${IDP_DB_OWNER_PASSWORD}@postgres:5432/idp
+    depends_on: {postgres: {condition: service_healthy}}
+
+  api:
+    <<: *backend
+    mem_limit: 384m
+    restart: unless-stopped
+    ports: ["127.0.0.1:28000:8000"]
+    depends_on: {migrate: {condition: service_completed_successfully}}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/readyz', timeout=4)"]
+      interval: 5s
+      timeout: 6s
+      retries: 12
+
+  worker:
+    <<: *backend
+    command: [python, -m, app.workers.main]
+    mem_limit: 256m
+    restart: unless-stopped
+    stop_grace_period: 25s
+    depends_on: {migrate: {condition: service_completed_successfully}}
+
+volumes:
+  postgres:

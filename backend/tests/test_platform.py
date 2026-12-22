@@ -1,0 +1,220 @@
+import os
+import subprocess
+import sys
+import time
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+
+import psycopg
+import pytest
+from sqlalchemy import func, select, text
+
+from app.applications.models import Application
+from app.audit.service import AuditLog, record, verify
+from app.workers.jobs import activate_application, enqueue
+from tests.conftest import key, unique
+
+# --- Requests that arrive twice or at the same time ---
+
+
+def test_the_same_request_sent_ten_times_at_once_creates_one_application(signed_in, make_team, db):
+    team = make_team()
+    owner = signed_in("developer", teams=[team]).http
+    body = {"slug": unique("app"), "name": "Shop", "owner_team_id": team}
+    headers = key()
+    with ThreadPoolExecutor(10) as pool:
+        send = lambda _: owner.post("/api/v1/applications", json=body, headers=headers)  # noqa: E731
+        replies = list(pool.map(send, range(10)))
+    assert {r.status_code for r in replies} == {202}
+    assert len({r.json()["id"] for r in replies}) == 1
+    app_id = replies[0].json()["id"]
+    entries = select(func.count()).where(AuditLog.target_id == app_id)
+    assert db.scalar(entries.where(AuditLog.action == "application.registered")) == 1
+    count = text("SELECT count(*) FROM procrastinate_jobs WHERE args->>'application_id' = :id")
+    assert db.scalar(count, {"id": app_id}) == 1
+
+    changed = owner.post("/api/v1/applications", json=body | {"name": "Other"}, headers=headers)
+    assert (changed.status_code, changed.json()["code"]) == (409, "idempotency_key_reused")
+    again = owner.post("/api/v1/applications", json=body, headers=key())
+    assert (again.status_code, again.json()["code"]) == (409, "slug_taken")
+
+
+def test_an_edit_based_on_old_data_is_refused(register):
+    made = register()
+    url = f"/api/v1/applications/{made.app['id']}"
+    tag = made.owner.http.get(url).headers["etag"]
+    first = made.owner.http.patch(url, json={"name": "New"}, headers={"If-Match": tag})
+    assert first.status_code == 200
+    stale = made.owner.http.patch(url, json={"name": "Old"}, headers={"If-Match": tag})
+    assert stale.status_code == 412
+    assert made.owner.http.get(url).json()["name"] == "New"
+
+
+def test_pages_cover_every_application_once(signed_in, make_team):
+    team = make_team()
+    owner = signed_in("developer", teams=[team]).http
+    for _ in range(5):
+        body = {"slug": unique("app"), "name": "A", "owner_team_id": team}
+        assert owner.post("/api/v1/applications", json=body, headers=key()).status_code == 202
+    seen, cursor = [], ""
+    while True:
+        reply = owner.get(f"/api/v1/applications?limit=2{cursor}").json()
+        seen += [item["id"] for item in reply["items"]]
+        if not reply["next_cursor"]:
+            break
+        cursor = f"&cursor={reply['next_cursor']}"
+    assert len(seen) == len(set(seen)) == 5
+
+
+def test_errors_carry_a_correlation_id_and_hide_input(signed_in):
+    client = signed_in("administrator").http
+    sent = {"slug": "Not Valid", "name": "hunter2-secret" * 20}
+    headers = key() | {"X-Correlation-ID": "trace-12345678"}
+    reply = client.post("/api/v1/teams", json=sent, headers=headers)
+    assert reply.status_code == 422
+    assert reply.headers["content-type"] == "application/problem+json"
+    assert reply.json()["correlation_id"] == reply.headers["x-correlation-id"] == "trace-12345678"
+    assert "hunter2" not in reply.text
+    assert reply.headers["cache-control"] == "no-store"
+
+
+def test_the_last_administrator_cannot_be_removed(signed_in, superuser):
+    superuser.execute("DELETE FROM user_roles WHERE role = 'administrator'")
+    admin, other = signed_in("administrator"), signed_in()
+    mine = f"/api/v1/users/{admin.id}/roles"
+    reply = admin.http.put(mine, json={"roles": []})
+    assert (reply.status_code, reply.json()["code"]) == (409, "last_administrator")
+    promote = admin.http.put(f"/api/v1/users/{other.id}/roles", json={"roles": ["administrator"]})
+    assert promote.json()["roles"] == ["administrator"]
+    assert admin.http.put(mine, json={"roles": ["developer"]}).status_code == 200
+    assert admin.http.get("/api/v1/users").status_code == 403  # takes effect at once
+
+
+# --- Audit log ---
+
+
+def test_the_runtime_role_cannot_change_the_audit_log(db):
+    for statement in ("UPDATE audit_logs SET actor = 'x'", "DELETE FROM audit_logs",
+                      "TRUNCATE audit_logs", "DROP TRIGGER audit_logs_append_only ON audit_logs",
+                      "UPDATE alembic_version SET version_num = 'x'"):  # fmt: skip
+        with psycopg.connect(os.environ["IDP_DATABASE_URL"]) as connection:
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                connection.execute(statement)
+
+
+def test_even_the_owner_is_stopped_by_the_trigger(signed_in):
+    signed_in()
+    for statement in ("UPDATE audit_logs SET actor = 'x'", "DELETE FROM audit_logs"):
+        with psycopg.connect(os.environ["IDP_MIGRATION_URL"]) as connection:
+            with pytest.raises(psycopg.errors.RaiseException, match="append-only"):
+                connection.execute(statement)
+
+
+@pytest.mark.parametrize("change", ["actor = 'someone else'", "after = '{\"roles\": []}'"])
+def test_tampering_by_a_superuser_is_detected(change, db, superuser):
+    for number in range(3):
+        record(db, "tester", "test.event", "test", number, after={"n": number})
+    db.commit()
+    assert verify(db)["valid"]
+    db.rollback()
+    seq = superuser.execute("SELECT max(seq) - 1 FROM audit_logs").fetchone()[0]
+    before = superuser.execute(
+        "SELECT actor, after::text FROM audit_logs WHERE seq = %s", [seq]
+    ).fetchone()
+    superuser.execute("ALTER TABLE audit_logs DISABLE TRIGGER audit_logs_append_only")
+    try:
+        superuser.execute(f"UPDATE audit_logs SET {change} WHERE seq = %s", [seq])
+        result = verify(db)
+        assert (result["valid"], result["broken_at"]) == (False, seq)
+    finally:
+        db.rollback()
+        superuser.execute(
+            "UPDATE audit_logs SET actor = %s, after = %s::jsonb WHERE seq = %s", [*before, seq]
+        )
+        superuser.execute("ALTER TABLE audit_logs ENABLE TRIGGER audit_logs_append_only")
+    assert verify(db)["valid"]
+
+
+def test_a_removed_entry_is_detected(db, superuser):
+    for number in range(3):
+        record(db, "tester", "test.event", "test", number)
+    db.commit()
+    with superuser.transaction(force_rollback=True):
+        superuser.execute("ALTER TABLE audit_logs DISABLE TRIGGER audit_logs_append_only")
+        superuser.execute(
+            "DELETE FROM audit_logs WHERE seq = (SELECT max(seq) - 1 FROM audit_logs)"
+        )
+        rows = superuser.execute("SELECT hash, prev_hash FROM audit_logs ORDER BY seq").fetchall()
+        links = [b[1] == a[0] for a, b in zip(rows, rows[1:], strict=False)]
+        assert links.count(False) == 1
+
+
+def test_a_rolled_back_change_leaves_no_audit_entry_or_job(db):
+    marker = str(uuid.uuid4())
+    record(db, "tester", "test.event", "test", marker)
+    enqueue(db, activate_application, application_id=marker)
+    db.rollback()
+    assert not db.scalar(select(AuditLog.seq).where(AuditLog.target_id == marker))
+    count = text("SELECT count(*) FROM procrastinate_jobs WHERE args->>'application_id' = :id")
+    assert db.scalar(count, {"id": marker}) == 0
+
+
+# --- Jobs ---
+
+
+def _until(check, seconds=40):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if value := check():
+            return value
+        time.sleep(0.2)
+    raise AssertionError(f"not true within {seconds} s")
+
+
+def _worker():
+    return subprocess.Popen([sys.executable, "-m", "app.workers.main"])  # noqa: S603
+
+
+def test_killing_the_worker_mid_job_loses_nothing(register, db, superuser):
+    app_id = register().app["id"]
+    find = "SELECT status::text FROM procrastinate_jobs WHERE args->>'application_id' = %s"
+    # Holding the row makes the job stop halfway, after the worker has taken it.
+    db.execute(select(Application).where(Application.id == uuid.UUID(app_id)).with_for_update())
+    first = _worker()
+    second = None
+    try:
+        _until(lambda: superuser.execute(find, [app_id]).fetchone() == ("doing",))
+        first.kill()
+        first.wait()
+        db.rollback()
+        assert superuser.execute(find, [app_id]).fetchone() == ("doing",)
+        second = _worker()
+
+        def status():
+            db.rollback()
+            return db.scalar(select(Application.status).where(Application.id == uuid.UUID(app_id)))
+
+        _until(lambda: status() == "active")
+    finally:
+        for process in (first, second):
+            if process and process.poll() is None:
+                process.terminate()
+                process.wait(30)
+    activated = select(func.count()).where(
+        AuditLog.target_id == app_id, AuditLog.action == "application.activated"
+    )
+    assert db.scalar(activated) == 1
+    assert verify(db)["valid"]
+
+
+def test_a_failed_job_can_be_retried_by_an_operator(signed_in, db, superuser):
+    job = enqueue(db, activate_application, application_id=str(uuid.uuid4()))
+    db.commit()
+    superuser.execute("UPDATE procrastinate_jobs SET status = 'doing' WHERE id = %s", [job])
+    superuser.execute("UPDATE procrastinate_jobs SET status = 'failed' WHERE id = %s", [job])
+    operator = signed_in("devops_engineer").http
+    assert job in [item["id"] for item in operator.get("/api/v1/jobs/failed").json()]
+    assert operator.post(f"/api/v1/jobs/{job}/retry").status_code == 202
+    state = superuser.execute("SELECT status::text FROM procrastinate_jobs WHERE id = %s", [job])
+    assert state.fetchone() == ("todo",)
+    assert operator.post(f"/api/v1/jobs/{job}/retry").status_code == 404

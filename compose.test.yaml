@@ -1,0 +1,32 @@
+# Backend tests against a real, throwaway PostgreSQL. The passwords protect nothing.
+name: idp-test
+services:
+  postgres:
+    image: postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    mem_limit: 512m
+    tmpfs: [/var/lib/postgresql]
+    command: [postgres, -c, fsync=off]
+    environment:
+      POSTGRES_PASSWORD: test
+      IDP_DB_OWNER_PASSWORD: test
+      IDP_DB_APP_PASSWORD: test
+      KEYCLOAK_DB_PASSWORD: test
+    volumes: ["./infrastructure/dev/postgres-init.sh:/docker-entrypoint-initdb.d/init.sh:ro"]
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres]
+      interval: 1s
+      timeout: 5s
+      retries: 60
+  tests:
+    build: {context: backend, target: test}
+    image: idp-backend:test
+    mem_limit: 768m
+    command: [sh, -c, "ruff format --no-cache --check . && ruff check --no-cache . && alembic upgrade head && pytest -q --show-capture=no -p no:cacheprovider"]
+    environment:
+      IDP_DATABASE_URL: postgresql://idp_app:test@postgres:5432/idp
+      IDP_MIGRATION_URL: postgresql://idp_owner:test@postgres:5432/idp
+      IDP_TEST_SUPERUSER_URL: postgresql://postgres:test@postgres:5432/idp
+      IDP_OIDC_CLIENT_SECRET: test
+      IDP_WORKER_HEARTBEAT_SECONDS: "1"
+      IDP_WORKER_STALLED_SECONDS: "3"
+    depends_on: {postgres: {condition: service_healthy}}

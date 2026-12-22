@@ -1,0 +1,126 @@
+import time
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from fastapi.testclient import TestClient
+from joserfc import jwt
+from joserfc.jwk import OctKey, RSAKey
+from sqlalchemy import update
+
+from app.auth import oidc, service
+from app.auth.models import LoginSession
+from app.core.config import get_settings
+from app.core.errors import Problem
+from app.main import app
+from app.users.models import User
+from tests.conftest import unique
+
+KEY = RSAKey.generate_key(2048, {"kid": "k1", "use": "sig"})
+OTHER = RSAKey.generate_key(2048, {"kid": "k1", "use": "sig"})
+KEYS = {"keys": [KEY.as_dict(private=False)]}
+
+
+def _claims(**changes):
+    now = int(time.time())
+    base = {"iss": get_settings().oidc_issuer, "aud": "idp-portal", "sub": "s1", "nonce": "n1",
+            "iat": now, "exp": now + 60}  # fmt: skip
+    return {k: v for k, v in (base | changes).items() if v is not None}
+
+
+def _token(signer=KEY, alg="RS256", **changes):
+    return jwt.encode({"alg": alg, "kid": "k1"}, _claims(**changes), signer, algorithms=[alg])
+
+
+def test_accepts_a_valid_token():
+    assert oidc.validate(_token(), KEYS, "n1")["sub"] == "s1"
+
+
+@pytest.mark.parametrize(
+    "token",
+    [
+        _token(OTHER),
+        _token(OctKey.import_key("x" * 32), "HS256"),
+        _token(iss="http://evil.test/realms/idp"),
+        _token(aud="other-client"),
+        _token(nonce="replayed"),
+        _token(nonce=None),
+        _token(exp=int(time.time()) - 120),
+        _token(exp=None),
+        _token(sub=None),
+        _token()[:-6] + "AAAAAA",
+        "not-a-token",
+    ],
+    ids=["signature", "algorithm", "issuer", "audience", "nonce", "no-nonce", "expired",
+         "no-expiry", "no-subject", "tampered", "garbage"],
+)  # fmt: skip
+def test_rejects_a_bad_token(token):
+    with pytest.raises(Problem):
+        oidc.validate(token, KEYS, "n1")
+
+
+def test_callback_rejects_a_wrong_state_and_a_forged_cookie():
+    _, cookie = oidc.begin()
+    for state, value in (("wrong", cookie), ("wrong", "forged")):
+        with pytest.raises(Problem, match="Sign-in failed"):
+            oidc.finish("code", state, value)
+
+
+def _identity(**changes):
+    name = unique("person")
+    return {"sub": name, "email": f"{name}@idp.test", "email_verified": True} | changes
+
+
+def test_an_unverified_address_cannot_sign_in(db):
+    for verified in (False, None, "true"):
+        with pytest.raises(Problem, match="verified"):
+            service.sign_in(db, _identity(email_verified=verified))
+
+
+def test_a_second_identity_cannot_take_over_an_address(db):
+    first = _identity()
+    user = service.sign_in(db, first)
+    assert service.sign_in(db, first).id == user.id
+    with pytest.raises(Problem, match="already in use"):
+        service.sign_in(db, first | {"sub": "attacker"})
+
+
+def test_a_disabled_account_is_refused_even_with_a_session(signed_in, db):
+    person = signed_in("developer")
+    assert person.http.get("/api/v1/me").status_code == 200
+    db.execute(update(User).where(User.email == person.email).values(active=False))
+    db.commit()
+    assert person.http.get("/api/v1/me").status_code == 401
+
+
+def test_expired_session_is_refused(signed_in, db):
+    person = signed_in("developer")
+    past = datetime.now(UTC) - timedelta(seconds=1)
+    db.execute(
+        update(LoginSession).where(LoginSession.user_id == person.id).values(expires_at=past)
+    )
+    db.commit()
+    assert person.http.get("/api/v1/me").status_code == 401
+
+
+def test_logout_revokes_the_session_on_the_server(signed_in):
+    person = signed_in("developer")
+    token = person.http.cookies["idp_session"]
+    assert person.http.post("/api/v1/auth/logout").status_code == 204
+    replay = TestClient(app, base_url="https://testserver")
+    replay.cookies.set("idp_session", token, domain="testserver.local", path="/api")
+    assert replay.get("/api/v1/me").status_code == 401
+
+
+def test_changes_need_a_csrf_token(signed_in):
+    person = signed_in("administrator")
+    for value in ("", "wrong"):
+        person.http.headers["x-csrf-token"] = value
+        reply = person.http.post("/api/v1/auth/logout")
+        assert (reply.status_code, reply.json()["code"]) == (403, "csrf_failed")
+    assert person.http.get("/api/v1/me").status_code == 200
+
+
+def test_anonymous_requests_are_refused():
+    client = TestClient(app, base_url="https://testserver")
+    for path in ("me", "applications", "audit-logs", "users"):
+        assert client.get(f"/api/v1/{path}").status_code == 401

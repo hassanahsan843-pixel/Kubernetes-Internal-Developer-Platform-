@@ -281,10 +281,10 @@ def observe(service, env, image, timeout):
         if state in ("healthy", "failed"):
             return state, detail
         time.sleep(2)
-    return "failed", f"no result within {timeout} s: {last[1] if last else 'no status'}"
+    return "timeout", f"no result within {timeout} s: {last[1] if last else 'no status'}"
 
 
-def deploy(service, env, sha, timeout):
+def deploy(service, env, sha, timeout, override=None):
     app_file, state_file = f"apps/{service}-{env}.json", f"state/{service}-{env}.json"
     commit = find_commit(service, sha)
     image = resolve_digest(service, commit)
@@ -295,7 +295,10 @@ def deploy(service, env, sha, timeout):
     sync_gitops()
     state = load_state(state_file)
     if image in state["blocked"]:
-        raise ReleaseError(f"{image} was rolled back earlier and is blocked")
+        if not override:
+            raise ReleaseError(f"{image} was rolled back earlier and is blocked")
+        log(f"block overridden: {override}")
+        state["blocked"].remove(image)
     release = {
         "commit": commit,
         "image": image,
@@ -303,6 +306,8 @@ def deploy(service, env, sha, timeout):
         "values": run("git", "show", f"{commit}:services/{service}/deploy/{env}.yaml").stdout,
     }
     trailers = {"Service": service, "Environment": env, "Source-Commit": commit, "Image": image}
+    if override:
+        trailers["Block-Override"] = " ".join(override.split())
     pushed = commit_gitops(
         {app_file: application(service, env, release)},
         f"Deploy {service} {commit[:7]} to {env}",
@@ -333,7 +338,9 @@ def deploy(service, env, sha, timeout):
 
     log(f"release failed: {detail}")
     good = state["known_good"]
-    state["blocked"].append(image)
+    # Too little data or a slow cluster is a reason to roll back, not proof of a bad image.
+    if result == "failed":
+        state["blocked"].append(image)
     if not good or good["image"] == image:
         state["history"].append(record | {"result": "failed", "rolled_back_to": None})
         commit_gitops(
@@ -364,13 +371,14 @@ def main():
     parser.add_argument("--env", default="dev", choices=["dev"])
     parser.add_argument("--sha", help="full commit SHA; defaults to the latest successful build")
     parser.add_argument("--timeout", type=int, default=420, help="seconds to wait for a result")
+    parser.add_argument("--override-block", metavar="REASON", help="release a blocked image")
     args = parser.parse_args()
     if not re.fullmatch(r"[a-z][a-z0-9-]{1,40}", args.service):
         parser.error("invalid service name")
     if args.sha and not re.fullmatch(r"[0-9a-f]{40}", args.sha):
         parser.error("--sha must be a full commit SHA")
     try:
-        return deploy(args.service, args.env, args.sha, args.timeout)
+        return deploy(args.service, args.env, args.sha, args.timeout, args.override_block)
     except ReleaseError as error:
         log(f"STOPPED: {error}")
         return 4

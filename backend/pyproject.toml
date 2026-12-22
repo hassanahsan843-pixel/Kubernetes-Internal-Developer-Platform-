@@ -1,0 +1,31 @@
+[project]
+name = "idp-backend"
+version = "0.1.0"
+requires-python = "==3.14.*"
+dependencies = [
+  "alembic", "cryptography", "fastapi", "httpx", "joserfc", "procrastinate>=3.12",
+  "psycopg[binary,pool]", "pydantic-settings", "sqlalchemy>=2.1", "uvicorn",
+]
+
+[dependency-groups]
+dev = ["pytest", "ruff"]
+
+[tool.uv]
+package = false
+# Ignore releases from the week before this date. Move it forward on purpose.
+exclude-newer = "2026-12-15T00:00:00Z"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "PLW", "FURB"]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Header", "fastapi.Query"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S"]
