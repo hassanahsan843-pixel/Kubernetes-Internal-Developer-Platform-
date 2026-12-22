@@ -1,0 +1,13 @@
+image: ""          # Full reference including the digest. Required.
+version: ""        # Source commit
+replicas: 2
+hostname: ""       # Required
+resources: {}      # Requests and limits are required
+canary:
+  steps: [25, 50]
+  settleSeconds: 40
+gate:
+  maxErrorRate: 0.01
+  maxP95Seconds: 0.5
+  minRequests: 20
+prometheus: http://prometheus-operated.monitoring:9090

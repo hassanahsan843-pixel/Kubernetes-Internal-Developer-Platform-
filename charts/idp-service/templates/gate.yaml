@@ -1,0 +1,34 @@
+{{- $sel := printf "namespace=%q,app=%q,rollouts_pod_template_hash=\"{{args.hash}}\"" .Release.Namespace .Release.Name }}
+# Each query returns nothing until the new version has served enough requests.
+# An empty result is inconclusive: it neither passes nor fails, so the rollout pauses.
+apiVersion: argoproj.io/v1alpha1
+kind: AnalysisTemplate
+metadata:
+  name: {{ .Release.Name }}-gate
+  annotations: {argocd.argoproj.io/sync-wave: "-1"}
+spec:
+  args: [{name: hash}]
+  metrics:
+    - name: error-rate
+      count: 3
+      interval: 10s
+      successCondition: len(result) > 0 && result[0] < {{ .Values.gate.maxErrorRate }}
+      failureCondition: len(result) > 0 && result[0] >= {{ .Values.gate.maxErrorRate }}
+      provider:
+        prometheus:
+          address: {{ .Values.prometheus }}
+          query: |
+            (sum(rate(http_requests_total{ {{- $sel }},code=~"5.."}[30s])) or vector(0))
+              / sum(rate(http_requests_total{ {{- $sel }}}[30s]))
+              and on() (sum(increase(http_requests_total{ {{- $sel }}}[30s])) >= {{ .Values.gate.minRequests }})
+    - name: latency-p95
+      count: 3
+      interval: 10s
+      successCondition: len(result) > 0 && result[0] < {{ .Values.gate.maxP95Seconds }}
+      failureCondition: len(result) > 0 && result[0] >= {{ .Values.gate.maxP95Seconds }}
+      provider:
+        prometheus:
+          address: {{ .Values.prometheus }}
+          query: |
+            histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{ {{- $sel }}}[30s])))
+              and on() (sum(increase(http_requests_total{ {{- $sel }}}[30s])) >= {{ .Values.gate.minRequests }})

@@ -1,0 +1,20 @@
+# The one Application applied by hand. Everything else is read from the gitops branch.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: root, namespace: argocd}
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-.git
+    targetRevision: gitops
+    path: apps
+  destination: {server: https://kubernetes.default.svc, namespace: argocd}
+  syncPolicy: {automated: {selfHeal: true, prune: false}}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: grafana, namespace: monitoring}
+spec:
+  parentRefs: [{name: idp, namespace: envoy-gateway-system}]
+  hostnames: [grafana.idp.localhost]
+  rules: [{backendRefs: [{name: monitoring-grafana, port: 80}]}]

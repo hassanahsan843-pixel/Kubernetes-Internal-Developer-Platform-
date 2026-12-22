@@ -1,0 +1,5 @@
+apiVersion: v2
+name: idp-service
+description: Standard deployment for a platform service
+type: application
+version: 0.1.0

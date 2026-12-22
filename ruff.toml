@@ -1,0 +1,8 @@
+line-length = 100
+target-version = "py314"
+
+[lint]
+select = ["E", "F", "I", "B", "UP", "PLW", "FURB"]
+
+[lint.per-file-ignores]
+"tests/unit/*" = ["E402"]

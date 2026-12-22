@@ -1,0 +1,6 @@
+# M1 needs only the core of Argo CD.
+dex: {enabled: false}
+notifications: {enabled: false}
+applicationSet: {replicas: 0}
+configs:
+  cm: {timeout.reconciliation: 15s, timeout.reconciliation.jitter: 0s}

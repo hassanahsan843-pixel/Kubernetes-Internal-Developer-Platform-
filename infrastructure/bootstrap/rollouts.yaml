@@ -1,0 +1,29 @@
+dashboard: {enabled: false}
+providerRBAC: {providers: {gatewayAPI: true}}
+controller:
+  replicas: 1
+  # Fetch the plugin before the controller starts and keep it on the node. The
+  # built-in download can outlast the liveness probe and restart the controller.
+  initContainers:
+    - name: gateway-plugin
+      image: docker.io/curlimages/curl:8.17.0@sha256:935d9100e9ba842cdb060de42472c7ca90cfe9a7c96e4dacb55e79e560b3ff40
+      securityContext: {runAsUser: 0, runAsNonRoot: false}
+      command:
+        - sh
+        - -ec
+        - |
+          sum="b18ffefd53416f3c630d655e938fdf5b5b38bbf724326e20a124556bb134720d"
+          if ! echo "$sum  /plugins/gatewayapi" | sha256sum -c -s; then
+            curl -fsSL --retry 5 --retry-all-errors -o /plugins/download \
+              https://github.com/argoproj-labs/rollouts-plugin-trafficrouter-gatewayapi/releases/download/v0.18.0/gatewayapi-plugin-linux-amd64
+            echo "$sum  /plugins/download" | sha256sum -c
+            chmod 755 /plugins/download
+            mv /plugins/download /plugins/gatewayapi
+          fi
+      volumeMounts: [{name: plugins, mountPath: /plugins}]
+  volumes: [{name: plugins, hostPath: {path: /opt/idp-plugins, type: DirectoryOrCreate}}]
+  volumeMounts: [{name: plugins, mountPath: /plugins, readOnly: true}]
+  trafficRouterPlugins:
+    - name: argoproj-labs/gatewayAPI
+      location: file:///plugins/gatewayapi
+      sha256: b18ffefd53416f3c630d655e938fdf5b5b38bbf724326e20a124556bb134720d

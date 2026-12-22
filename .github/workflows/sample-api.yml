@@ -1,0 +1,13 @@
+name: sample-api
+on:
+  push:
+    branches: [main]
+    paths: [services/sample-api/**, .github/workflows/sample-api.yml, .github/workflows/service-ci.yml]
+  pull_request:
+    paths: [services/sample-api/**, .github/workflows/sample-api.yml, .github/workflows/service-ci.yml]
+permissions: {}
+jobs:
+  ci:
+    uses: ./.github/workflows/service-ci.yml
+    permissions: {contents: read, packages: write, id-token: write}
+    with: {service: sample-api}

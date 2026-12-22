@@ -1,0 +1,23 @@
+# M1 needs Prometheus and Grafana only. Alerting arrives with G8.
+alertmanager: {enabled: false}
+nodeExporter: {enabled: false}
+defaultRules: {create: false}
+kubeControllerManager: {enabled: false}
+kubeScheduler: {enabled: false}
+kubeEtcd: {enabled: false}
+kubeProxy: {enabled: false}
+prometheus:
+  prometheusSpec:
+    retention: 3d
+    retentionSize: 2GB
+    scrapeInterval: 15s
+    podMonitorSelectorNilUsesHelmValues: false
+    serviceMonitorSelectorNilUsesHelmValues: false
+    resources: {requests: {cpu: 100m, memory: 300Mi}, limits: {memory: 800Mi}}
+grafana:
+  defaultDashboardsEnabled: false
+  # Read-only without a login. The gateway only listens on 127.0.0.1.
+  grafana.ini:
+    auth.anonymous: {enabled: true, org_role: Viewer}
+    auth: {disable_login_form: true}
+  resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 384Mi}}

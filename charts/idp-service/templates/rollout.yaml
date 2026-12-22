@@ -1,0 +1,57 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Release.Name }}
+automountServiceAccountToken: false
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: {{ .Release.Name }}
+  annotations: {idp/version: {{ .Values.version | quote }}}
+spec:
+  replicas: {{ .Values.replicas }}
+  revisionHistoryLimit: 3
+  progressDeadlineSeconds: 120
+  progressDeadlineAbort: true
+  selector: {matchLabels: {app: {{ .Release.Name }}}}
+  template:
+    metadata:
+      labels: {app: {{ .Release.Name }}}
+    spec:
+      serviceAccountName: {{ .Release.Name }}
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: {matchLabels: {app: {{ .Release.Name }}}}
+      containers:
+        - name: app
+          image: {{ required "image is required" .Values.image }}
+          ports: [{name: http, containerPort: 8080}]
+          resources: {{ toJson .Values.resources }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          startupProbe: {httpGet: {path: /startupz, port: http}, periodSeconds: 2, failureThreshold: 30}
+          livenessProbe: {httpGet: {path: /livez, port: http}, periodSeconds: 10}
+          readinessProbe: {httpGet: {path: /readyz, port: http}, periodSeconds: 3}
+          lifecycle: {preStop: {sleep: {seconds: 5}}}
+  strategy:
+    canary:
+      stableService: {{ .Release.Name }}-stable
+      canaryService: {{ .Release.Name }}-canary
+      trafficRouting:
+        plugins:
+          argoproj-labs/gatewayAPI: {httpRoute: {{ .Release.Name }}, namespace: {{ .Release.Namespace }}}
+      steps:
+        {{- range .Values.canary.steps }}
+        - setWeight: {{ . }}
+        - pause: {duration: {{ $.Values.canary.settleSeconds }}s}
+        - analysis:
+            templates: [{templateName: {{ $.Release.Name }}-gate}]
+            args: [{name: hash, valueFrom: {podTemplateHashValue: Latest}}]
+        {{- end }}

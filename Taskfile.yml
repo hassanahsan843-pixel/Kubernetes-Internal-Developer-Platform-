@@ -32,6 +32,32 @@ tasks:
       - docker update --memory {{.WORKER_MEMORY}} --memory-swap {{.WORKER_MEMORY}} {{.CLUSTER}}-worker {{.CLUSTER}}-worker2
       - kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" wait --for=condition=Ready nodes --all --timeout=120s
 
+  bootstrap:
+    desc: Install Argo CD, Rollouts, the gateway and monitoring into the idp cluster
+    cmds:
+      - task: install-all
+      - kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" apply -f "{{.ROOT_DIR}}/infrastructure/bootstrap/gateway.yaml"
+      - kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" apply -f "{{.ROOT_DIR}}/infrastructure/bootstrap/root-app.yaml"
+      - kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" -n monitoring create configmap dashboard-services --from-file="{{.ROOT_DIR}}/observability/dashboards" --dry-run=client -o yaml | kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" apply -f -
+      - kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" -n monitoring label configmap dashboard-services grafana_dashboard=1 --overwrite
+
+  install-all:
+    internal: true
+    deps:
+      - {task: install, vars: {NAME: argocd, NS: argocd, CHART: argo-cd --repo https://argoproj.github.io/argo-helm --version 10.20.13, VALUES: argocd}}
+      - {task: install, vars: {NAME: rollouts, NS: argo-rollouts, CHART: argo-rollouts --repo https://argoproj.github.io/argo-helm --version 2.44.2, VALUES: rollouts}}
+      - {task: install, vars: {NAME: monitoring, NS: monitoring, CHART: kube-prometheus-stack --repo https://prometheus-community.github.io/helm-charts --version 96.9.3, VALUES: monitoring}}
+      - {task: install, vars: {NAME: eg, NS: envoy-gateway-system, CHART: "oci://docker.io/envoyproxy/gateway-helm --version v1.10.1"}}
+
+  install:
+    internal: true
+    cmds:
+      - task: helm
+        vars:
+          CLI_ARGS: >-
+            upgrade --install {{.NAME}} {{.CHART}} -n {{.NS}} --create-namespace
+            {{if .VALUES}}-f infrastructure/bootstrap/{{.VALUES}}.yaml{{end}} --wait --timeout 10m
+
   down:
     desc: Delete the idp cluster and nothing else
     cmds:
