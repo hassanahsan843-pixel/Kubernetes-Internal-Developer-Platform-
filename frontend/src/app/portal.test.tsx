@@ -129,3 +129,53 @@ test("someone without a role is told what to do", async () => {
   open("/");
   await waitFor(() => expect(screen.getByRole("heading", { name: "You have no role yet" })).toBeTruthy());
 });
+
+const TEMPLATE = {
+  id: "p1", slug: "fastapi", name: "FastAPI service", description: "An API",
+  versions: [{ id: "v2", version: "1.1.0", commit_sha: "b".repeat(40), services: 0 }, { id: "v1", version: "1.0.0", commit_sha: "a".repeat(40), services: 3 }],
+};
+const MADE = {
+  id: "c1", application_id: "a1", service_slug: "shop-api", template: "FastAPI service", template_version: "1.1.0",
+  status: "running", step: "repository", error: null, repository_url: null,
+};
+
+test("the wizard keeps its input when going back and sends the newest version", async () => {
+  replies["GET /templates"] = { body: [TEMPLATE] };
+  replies["GET /creations/availability"] = { body: { available: true } };
+  replies["POST /applications/a1/creations"] = { status: 202, body: MADE };
+  replies["GET /creations/c1"] = { body: MADE };
+  const user = open("/applications/a1/create");
+  await user.click(await screen.findByRole("radio", { name: /FastAPI/ }));
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  await user.type(screen.getByLabelText("Service identifier"), "shop-api");
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  await user.click(screen.getByRole("button", { name: "Back" }));
+  expect((screen.getByLabelText("Service identifier") as HTMLInputElement).value).toBe("shop-api");
+  await user.click(screen.getByRole("button", { name: "Continue" }));
+  expect(sent.some((request) => request.method === "POST")).toBe(false);
+  await user.click(screen.getByRole("button", { name: "Create service" }));
+  await screen.findByRole("heading", { name: "shop-api" });
+  expect(sent.find((request) => request.method === "POST")!.body).toEqual({
+    slug: "shop-api", description: "", tier: 3, template_version_id: "v2",
+  });
+});
+
+test("without GitHub the wizard explains itself and offers no form", async () => {
+  replies["GET /templates"] = { body: [TEMPLATE] };
+  replies["GET /creations/availability"] = { body: { available: false } };
+  open("/applications/a1/create");
+  await screen.findByText(/not connected to GitHub/);
+  expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
+});
+
+test("a failed creation shows the step, the reason and a retry", async () => {
+  replies["GET /creations/c1"] = { body: { ...MADE, status: "failed", error: "GitHub answered 502: unwell" } };
+  replies["POST /creations/c1/retry"] = { status: 202, body: MADE };
+  const user = open("/creations/c1");
+  await screen.findByText("GitHub answered 502: unwell");
+  expect(screen.getByText("Create the repository").textContent).toContain("Failed");
+  expect(screen.getByText("Generate the code").textContent).toContain("Done");
+  replies["GET /creations/c1"] = { body: MADE };
+  await user.click(await screen.findByRole("button", { name: "Try again" }));
+  await screen.findByText("In progress");
+});

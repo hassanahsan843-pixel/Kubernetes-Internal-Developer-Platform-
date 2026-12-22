@@ -67,9 +67,14 @@ def test_every_route_declares_a_permission():
 NOBODY = str(uuid.UUID(int=0))
 REQUESTS = {
     "catalog.read": [("GET", "/applications"), ("GET", f"/applications/{NOBODY}"),
-                     ("GET", "/teams"), ("GET", f"/teams/{NOBODY}/members"), ("GET", "/dashboard")],
+                     ("GET", "/teams"), ("GET", f"/teams/{NOBODY}/members"), ("GET", "/dashboard"),
+                     ("GET", "/templates"), ("GET", "/creations/availability"),
+                     ("GET", f"/creations/{NOBODY}")],
+    "template.manage": [("POST", f"/templates/{NOBODY}/versions")],
     "catalog.write": [("POST", "/applications"), ("PATCH", f"/applications/{NOBODY}"),
-                      ("POST", f"/applications/{NOBODY}/services")],
+                      ("POST", f"/applications/{NOBODY}/services"),
+                      ("POST", f"/applications/{NOBODY}/creations"),
+                      ("POST", f"/creations/{NOBODY}/retry")],
     "audit.read": [("GET", "/audit-logs"), ("GET", "/audit-logs/verification")],
     "access.manage": [("GET", "/users"), ("PUT", f"/users/{NOBODY}/roles"), ("POST", "/teams"),
                       ("PUT", f"/teams/{NOBODY}/members/{NOBODY}"),

@@ -13,6 +13,10 @@ x-backend: &backend
     IDP_OIDC_CLIENT_SECRET: ${IDP_OIDC_CLIENT_SECRET}
     IDP_COOKIE_KEY: ${IDP_COOKIE_KEY}
     IDP_BOOTSTRAP_ADMIN_EMAIL: admin@idp.test
+    # Optional: the GitHub App that creates repositories. Empty switches creation off.
+    IDP_GITHUB_OWNER: ${IDP_GITHUB_OWNER:-}
+    IDP_GITHUB_APP_ID: ${IDP_GITHUB_APP_ID:-}
+    IDP_GITHUB_APP_PRIVATE_KEY: ${IDP_GITHUB_APP_PRIVATE_KEY:-}
 
 services:
   postgres:

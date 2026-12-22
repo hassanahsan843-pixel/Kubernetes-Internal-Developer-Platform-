@@ -1,0 +1,27 @@
+[project]
+# Constant on purpose, so the lock file is the same in every service.
+name = "service"
+version = "0.1.0"
+requires-python = "==3.14.*"
+dependencies = ["prometheus-client"]
+
+[dependency-groups]
+dev = ["pytest", "pytest-cov", "ruff"]
+
+[tool.uv]
+package = false
+# Ignore releases from the week before this date. Move it forward on purpose.
+exclude-newer = "2026-12-15T00:00:00Z"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+addopts = "--cov=app --cov-fail-under=80"
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101", "S310"]

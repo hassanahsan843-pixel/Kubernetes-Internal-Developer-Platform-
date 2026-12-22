@@ -7,7 +7,9 @@ from app.auth.router import router as auth
 from app.core import errors
 from app.core.context import RequestContext, configure_logging
 from app.core.db import DbSession
+from app.creations.router import router as creations
 from app.teams.router import router as teams
+from app.templates.router import router as templates
 from app.users.router import router as users
 from app.workers.router import router as jobs
 
@@ -18,7 +20,7 @@ errors.install(app)
 app.add_middleware(RequestContext)
 
 api = APIRouter(prefix="/api/v1")
-for router in (auth, users, teams, applications, audit, jobs):
+for router in (auth, users, teams, applications, templates, creations, audit, jobs):
     api.include_router(router)
 app.include_router(api)
 

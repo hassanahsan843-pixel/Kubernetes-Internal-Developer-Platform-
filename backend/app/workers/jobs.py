@@ -18,16 +18,23 @@ from app.auth.models import LoginSession
 from app.core.config import get_settings
 from app.core.db import get_engine
 from app.core.idempotency import StoredResponse
+from app.creations.github import GitHubError
+from app.creations.service import advance, fail
 
 log = logging.getLogger(__name__)
-_retry = procrastinate.RetryStrategy(max_attempts=5, exponential_wait=3)
+MAX_ATTEMPTS = 5
+_retry = procrastinate.RetryStrategy(max_attempts=MAX_ATTEMPTS, exponential_wait=3)
 jobs = procrastinate.App(connector=procrastinate.SyncPsycopgConnector())
 
 
-def enqueue(session: Session, task, **arguments) -> int:
+def enqueue(session: Session, task, *, delay_seconds: int = 0, **arguments) -> int:
     """Add a job inside the caller's transaction."""
-    connection = session.connection().connection.driver_connection
-    return task.configure(connection=connection).defer(**arguments)
+    options = {"connection": session.connection().connection.driver_connection}
+    if delay_seconds:
+        options["schedule_in"] = {"seconds": delay_seconds}
+    if creation := arguments.get("creation_id"):
+        options["lock"] = f"creation:{creation}"  # never two workers on one creation
+    return task.configure(**options).defer(**arguments)
 
 
 @jobs.task(name="application.activate", retry=_retry)
@@ -42,6 +49,25 @@ def activate_application(application_id: str) -> None:
         app.status = "active"
         record(session, "system", "application.activated", "application", app.id,
                before={"status": "registering"}, after={"status": "active"})  # fmt: skip
+
+
+@jobs.task(name="service.create", retry=_retry, pass_context=True)
+def create_service(context: procrastinate.JobContext, creation_id: str) -> None:
+    creation = uuid.UUID(creation_id)
+    try:
+        finished = advance(creation)
+    except Exception as error:
+        known = isinstance(error, GitHubError)
+        temporary = error.retry if known else True
+        if temporary and context.job.attempts + 1 < MAX_ATTEMPTS:
+            raise
+        # Details go to the log. People see a reason only when it is safe to show.
+        log.exception("service creation failed")
+        fail(creation, str(error) if known else "An internal error stopped this step.")
+        return
+    if not finished:
+        with Session(get_engine()) as session, session.begin():
+            enqueue(session, create_service, delay_seconds=10, creation_id=creation_id)
 
 
 @jobs.periodic(cron="17 3 * * *")

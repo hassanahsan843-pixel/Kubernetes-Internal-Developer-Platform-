@@ -23,3 +23,4 @@ class Service(Record):
     slug: Mapped[str] = mapped_column(String(40), unique=True)
     runtime: Mapped[str] = mapped_column(String(20))
     tier: Mapped[int]
+    repository_url: Mapped[str | None] = mapped_column(String(300))

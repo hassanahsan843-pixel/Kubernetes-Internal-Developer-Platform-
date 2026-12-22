@@ -1,0 +1,6 @@
+# Development settings for {{ service }}. Released together with the image.
+replicas: 2
+hostname: {{ service }}.idp.localhost
+resources:
+  requests: {cpu: 50m, memory: 96Mi}
+  limits: {cpu: 500m, memory: 192Mi}

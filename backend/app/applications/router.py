@@ -14,6 +14,7 @@ from app.core.errors import Problem, not_found
 from app.core.idempotency import IdempotencyKey, run_once
 from app.core.pages import Cursor, Limit, Page, page
 from app.core.permissions import Permission
+from app.creations.models import Creation
 from app.teams.router import SLUG
 from app.workers.jobs import activate_application, enqueue
 
@@ -57,6 +58,8 @@ class ServiceIn(BaseModel):
 class ServiceOut(ServiceIn):
     id: str
     application_id: str
+    repository_url: str | None = None
+    creation_id: str | None = None
 
 
 class ApplicationDetail(ApplicationOut):
@@ -70,10 +73,11 @@ def _out(app: Application) -> ApplicationOut:
     )  # fmt: skip
 
 
-def _service_out(service: Service) -> ServiceOut:
+def _service_out(service: Service, creation_id: uuid.UUID | None = None) -> ServiceOut:
     return ServiceOut(
         id=str(service.id), application_id=str(service.application_id), slug=service.slug,
-        runtime=service.runtime, tier=service.tier,
+        runtime=service.runtime, tier=service.tier, repository_url=service.repository_url,
+        creation_id=str(creation_id) if creation_id else None,
     )  # fmt: skip
 
 
@@ -145,11 +149,16 @@ def get_application(
     application_id: uuid.UUID, session: DbSession, principal: Reader, response: Response
 ) -> ApplicationDetail:
     app = _load(session, principal, Permission.CATALOG_READ, application_id)
-    services = session.scalars(
-        select(Service).where(Service.application_id == app.id).order_by(Service.slug)
+    services = session.execute(
+        select(Service, Creation.id)
+        .outerjoin(Creation, Creation.service_id == Service.id)
+        .where(Service.application_id == app.id)
+        .order_by(Service.slug)
     )
     response.headers["ETag"] = f'"{app.version}"'
-    return ApplicationDetail(**_out(app).model_dump(), services=[_service_out(s) for s in services])
+    return ApplicationDetail(
+        **_out(app).model_dump(), services=[_service_out(*row) for row in services]
+    )
 
 
 @router.patch("/applications/{application_id}")

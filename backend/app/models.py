@@ -8,7 +8,18 @@ from app.applications import models as applications
 from app.audit import service as audit
 from app.auth import models as auth
 from app.core import idempotency
+from app.creations import models as creations
 from app.teams import models as teams
+from app.templates import models as templates
 from app.users import models as users
 
-__all__ = ["applications", "audit", "auth", "idempotency", "teams", "users"]
+__all__ = [
+    "applications",
+    "audit",
+    "auth",
+    "creations",
+    "idempotency",
+    "teams",
+    "templates",
+    "users",
+]

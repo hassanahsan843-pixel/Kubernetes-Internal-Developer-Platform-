@@ -17,6 +17,14 @@ class Settings(BaseSettings):
     cookie_secure: bool = True  # browsers also accept Secure cookies on localhost
     session_hours: int = 8
     bootstrap_admin_email: str = ""
+    # A GitHub App in an organization. Empty means repository creation is switched off.
+    github_api_url: str = "https://api.github.com"
+    github_owner: str = ""
+    github_app_id: str = ""
+    github_app_private_key: SecretStr = SecretStr("")
+    template_source: str = (
+        "https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-.git"
+    )
     worker_heartbeat_seconds: float = 10
     worker_stalled_seconds: float = 30
 

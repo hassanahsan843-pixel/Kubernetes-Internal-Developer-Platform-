@@ -1,0 +1,21 @@
+# One versioned set of golden paths. Copier needs this file at the repository root.
+# Versions are this repository's vX.Y.Z tags. The platform supplies the answers.
+_min_copier_version: "9.10.0"
+_subdirectory: "templates/{{ template }}"
+_answers_file: .copier-answers.yml
+
+template:
+  type: str
+  choices: [fastapi, worker]
+service:
+  type: str
+  help: Service identifier
+  validator: "{% if not (service | regex_search('^[a-z][a-z0-9]*(-[a-z0-9]+)*$')) %}Use lowercase letters, digits and single hyphens{% endif %}"
+description:
+  type: str
+  default: ""
+team:
+  type: str
+tier:
+  type: int
+  default: 3

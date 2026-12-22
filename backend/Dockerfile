@@ -8,12 +8,16 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev
 
 FROM base AS test
+RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
 RUN uv sync --locked
 ENV PATH=/srv/.venv/bin:$PATH PYTHONDONTWRITEBYTECODE=1
 COPY . .
 
 FROM python:3.14-slim@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76 AS runtime
 ENV PATH=/srv/.venv/bin:$PATH PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+# Templates are fetched with Git. HOME is on the only writable path.
+RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/*
+ENV HOME=/tmp
 WORKDIR /srv
 COPY --from=base /srv/.venv ./.venv
 COPY alembic.ini ./

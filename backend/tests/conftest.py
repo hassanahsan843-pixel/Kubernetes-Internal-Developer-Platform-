@@ -5,10 +5,15 @@ from types import SimpleNamespace
 import psycopg
 import pytest
 from cryptography.fernet import Fernet
+from joserfc.jwk import RSAKey
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 os.environ.setdefault("IDP_COOKIE_KEY", Fernet.generate_key().decode())
+os.environ["IDP_GITHUB_API_URL"] = "https://github.invalid"  # tests never reach GitHub
+os.environ["IDP_GITHUB_OWNER"] = "example-org"
+os.environ["IDP_GITHUB_APP_ID"] = "1"
+os.environ["IDP_GITHUB_APP_PRIVATE_KEY"] = RSAKey.generate_key(2048).as_pem(private=True).decode()
 
 from fastapi.testclient import TestClient  # noqa: E402
 

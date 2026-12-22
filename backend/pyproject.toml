@@ -3,7 +3,7 @@ name = "idp-backend"
 version = "0.1.0"
 requires-python = "==3.14.*"
 dependencies = [
-  "alembic", "cryptography", "fastapi", "httpx", "joserfc", "procrastinate>=3.12",
+  "alembic", "copier==9.19.1", "cryptography", "fastapi", "httpx", "joserfc", "procrastinate>=3.12",
   "psycopg[binary,pool]", "pydantic-settings", "sqlalchemy>=2.1", "uvicorn",
 ]
 
@@ -29,3 +29,4 @@ extend-immutable-calls = ["fastapi.Depends", "fastapi.Header", "fastapi.Query"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S"]
+"migrations/*" = ["S608"]  # constant text, no input

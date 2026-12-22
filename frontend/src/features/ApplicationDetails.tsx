@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
-import { useParams } from "react-router";
+import { Link, useParams } from "react-router";
 import { Empty, Field, Loaded, Problem, SLUG, Status, Table, Title } from "../components/ui";
 import { call, type Application, type Me, type Service } from "../lib/api";
 import { can } from "../lib/session";
@@ -44,16 +44,26 @@ export function ApplicationDetails({ me }: { me: Me }) {
             )}
             <div className="mt-10 mb-3 flex flex-wrap items-center justify-between gap-3">
               <h2>Services</h2>
-              {mayEdit && !adding && <button className="button" onClick={() => setAdding(true)}>Add service</button>}
+              {mayEdit && !adding && (
+                <div className="flex flex-wrap gap-3">
+                  <Link to={`/applications/${app.id}/create`} className="button primary">Create from template</Link>
+                  <button className="button" onClick={() => setAdding(true)}>Add existing service</button>
+                </div>
+              )}
             </div>
             {adding && <ServiceForm app={app} close={() => setAdding(false)} />}
             {app.services.length ? (
-              <Table head={["Service", "Runtime", "Tier"]}>
+              <Table head={["Service", "Runtime", "Tier", "Repository"]}>
                 {app.services.map((service) => (
                   <tr key={service.id}>
                     <td className="font-mono">{service.slug}</td>
                     <td>{RUNTIMES[service.runtime as keyof typeof RUNTIMES]}</td>
                     <td>{service.tier}</td>
+                    <td className="space-x-4">
+                      {service.repository_url && <a href={service.repository_url} className="link" aria-label={`Repository of ${service.slug}`}>Open</a>}
+                      {service.creation_id && <Link to={`/creations/${service.creation_id}`} className="link" aria-label={`Creation progress of ${service.slug}`}>Progress</Link>}
+                      {!service.repository_url && !service.creation_id && "Not linked"}
+                    </td>
                   </tr>
                 ))}
               </Table>

@@ -43,3 +43,19 @@ jobs:
         with: {persist-credentials: false}
       - name: Type check, lint, test and build
         run: docker build frontend
+
+  templates:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions: {contents: read}
+    strategy:
+      fail-fast: false
+      matrix: {template: [fastapi, worker]}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false, fetch-depth: 0}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: {version: "0.13.7", enable-cache: false}
+      - name: Generate a project, then lint, test, build and probe it
+        run: sh scripts/check_template.sh "$TEMPLATE"
+        env: {TEMPLATE: "${{ matrix.template }}"}

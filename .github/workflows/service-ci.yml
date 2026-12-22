@@ -5,13 +5,14 @@ on:
   workflow_call:
     inputs:
       service: {required: true, type: string}
+      path: {type: string, default: "", description: Folder of the service. Defaults to services/NAME}
 permissions: {}
 jobs:
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions: {contents: read}
-    defaults: {run: {working-directory: "services/${{ inputs.service }}"}}
+    defaults: {run: {working-directory: "${{ inputs.path || format('services/{0}', inputs.service) }}"}}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {persist-credentials: false}
@@ -48,7 +49,7 @@ jobs:
       - name: Build for scanning
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          context: services/${{ inputs.service }}
+          context: ${{ inputs.path || format('services/{0}', inputs.service) }}
           build-args: APP_VERSION=${{ github.sha }}
           load: true
           tags: scan:local
@@ -64,7 +65,7 @@ jobs:
         if: env.PUBLISH == 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          context: services/${{ inputs.service }}
+          context: ${{ inputs.path || format('services/{0}', inputs.service) }}
           build-args: APP_VERSION=${{ github.sha }}
           push: true
           tags: ${{ env.IMAGE }}:sha-${{ github.sha }}

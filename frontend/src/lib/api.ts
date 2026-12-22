@@ -45,7 +45,7 @@ export const get = async <T>(path: string) => (await call<T>(path)).data;
 
 export type Page<T> = { items: T[]; next_cursor: string | null };
 export type Permission =
-  | "catalog.read" | "catalog.write" | "audit.read" | "access.manage" | "jobs.manage";
+  | "catalog.read" | "catalog.write" | "audit.read" | "access.manage" | "jobs.manage" | "template.manage";
 export type Me = {
   id: string;
   email: string;
@@ -64,7 +64,7 @@ export type Application = {
   status: "registering" | "active" | "retired";
   version: number;
 };
-export type Service = { id: string; slug: string; runtime: string; tier: number };
+export type Service = { id: string; slug: string; runtime: string; tier: number; repository_url: string | null; creation_id: string | null };
 export type Team = { id: string; slug: string; name: string; cost_center: string | null };
 export type Person = { id: string; name: string; email: string };
 export type User = Person & { active: boolean; roles: string[] };
