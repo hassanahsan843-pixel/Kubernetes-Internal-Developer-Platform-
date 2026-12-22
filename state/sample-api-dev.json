@@ -1,0 +1,19 @@
+{
+  "known_good": {
+    "commit": "7dceb847613db86e372d01ae9b328e8c5d28d69a",
+    "image": "ghcr.io/hassanahsan843-pixel/idp-sample-api@sha256:af4d965c78b69a5703c902b7057c98f0906e4dcef9f22b381a845a7811a51dea",
+    "chart_commit": "7dceb847613db86e372d01ae9b328e8c5d28d69a",
+    "values": "# Development settings for sample-api. Released together with the image.\nreplicas: 2\nhostname: sample-api.idp.localhost\nresources:\n  requests: {cpu: 50m, memory: 96Mi}\n  limits: {cpu: 500m, memory: 192Mi}\n"
+  },
+  "blocked": [],
+  "history": [
+    {
+      "time": "2026-12-22T14:42:43Z",
+      "commit": "7dceb847613db86e372d01ae9b328e8c5d28d69a",
+      "image": "ghcr.io/hassanahsan843-pixel/idp-sample-api@sha256:af4d965c78b69a5703c902b7057c98f0906e4dcef9f22b381a845a7811a51dea",
+      "seconds": 76,
+      "detail": "all traffic is on this version",
+      "result": "succeeded"
+    }
+  ]
+}
