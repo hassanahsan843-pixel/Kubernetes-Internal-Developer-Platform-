@@ -1,0 +1,66 @@
+version: "3"
+
+# This project only ever touches the cluster named "idp" and keeps its own
+# kubeconfig, so the user's default kubectl context is never changed.
+vars:
+  CLUSTER: idp
+  KUBECONFIG_FILE: "{{.ROOT_DIR}}/.kube/idp.yaml"
+  # Hard limits, so this cluster cannot starve other containers on the machine.
+  CONTROL_PLANE_MEMORY: 2560m
+  WORKER_MEMORY: 2048m
+  HELM_IMAGE: alpine/helm:4.3.3@sha256:7a67b35df96f2ebc295072d4748a82853224c8ea70eed5aaddc107482d0589ba
+  COSIGN_IMAGE: ghcr.io/sigstore/cosign/cosign:v3.1.7@sha256:14c59b6bf8c81a92558aef3628978860e0ca4997797cff8d1bb363d61266134d
+  PYTHON_IMAGE: python:3.14-slim@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76
+
+tasks:
+  default:
+    cmds: [task --list]
+    silent: true
+
+  preflight:
+    desc: Check tools, memory, ports and disk
+    cmds:
+      - powershell -NoProfile -ExecutionPolicy Bypass -File "{{.ROOT_DIR}}/scripts/preflight.ps1"
+
+  up:
+    desc: Create the idp cluster
+    deps: [preflight]
+    cmds:
+      - kind create cluster --config "{{.ROOT_DIR}}/infrastructure/kind/cluster.yaml" --kubeconfig "{{.KUBECONFIG_FILE}}"
+      - kind get kubeconfig --internal --name {{.CLUSTER}} > "{{.ROOT_DIR}}/.kube/idp-internal.yaml"
+      - docker update --memory {{.CONTROL_PLANE_MEMORY}} --memory-swap {{.CONTROL_PLANE_MEMORY}} {{.CLUSTER}}-control-plane
+      - docker update --memory {{.WORKER_MEMORY}} --memory-swap {{.WORKER_MEMORY}} {{.CLUSTER}}-worker {{.CLUSTER}}-worker2
+      - kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" wait --for=condition=Ready nodes --all --timeout=120s
+
+  down:
+    desc: Delete the idp cluster and nothing else
+    cmds:
+      - kind delete cluster --name {{.CLUSTER}} --kubeconfig "{{.KUBECONFIG_FILE}}"
+
+  # Helm and Cosign run in containers because Windows Application Control can block them.
+  helm:
+    desc: "Run Helm against the idp cluster, for example: task helm -- list -A"
+    silent: true
+    cmds:
+      - >-
+        docker run --rm --network kind
+        -v "{{.ROOT_DIR}}:/work:ro" -w //work
+        -e KUBECONFIG=.kube/idp-internal.yaml
+        {{.HELM_IMAGE}} {{.CLI_ARGS}}
+
+  cosign:
+    desc: "Run Cosign, for example: task cosign -- version"
+    silent: true
+    cmds:
+      - docker run --rm {{.COSIGN_IMAGE}} {{.CLI_ARGS}}
+
+  lint:
+    desc: Run the file checks in a container
+    cmds:
+      - >-
+        docker run --rm -v "{{.ROOT_DIR}}:/src:ro" {{.PYTHON_IMAGE}}
+        sh -c "apt-get -qq update >/dev/null && apt-get -qq install -y git >/dev/null 2>&1
+        && pip -q install --root-user-action=ignore --disable-pip-version-check pre-commit
+        && cp -r /src /tmp/src && cd /tmp/src
+        && git config --global --add safe.directory '*'
+        && pre-commit run --all-files --config .pre-commit-ci.yaml"

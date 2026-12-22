@@ -1,0 +1,7 @@
+# Runs before each commit. File checks are in .pre-commit-ci.yaml.
+# Revisions are full commit SHAs; the comment names the release.
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: 83d9cd684c87d95d656c1458ef04895a7f1cbd8e # v8.30.1
+    hooks:
+      - id: gitleaks-docker # the native hook needs a working Go toolchain

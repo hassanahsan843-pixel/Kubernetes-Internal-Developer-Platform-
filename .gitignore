@@ -1,0 +1,22 @@
+# Secrets and local state
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.kube/
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+# Build output
+node_modules/
+dist/
+coverage/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.task/
+.tmp/
