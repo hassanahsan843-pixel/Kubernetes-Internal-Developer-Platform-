@@ -1,0 +1,29 @@
+{
+  "apiVersion": "argoproj.io/v1alpha1",
+  "kind": "Application",
+  "metadata": {
+    "name": "environment-sample-api-dev",
+    "namespace": "argocd"
+  },
+  "spec": {
+    "project": "default",
+    "source": {
+      "repoURL": "https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-.git",
+      "targetRevision": "f373ca68e2f8dd9823486b4e1a5625434b91490d",
+      "path": "charts/idp-environment",
+      "helm": {
+        "values": "service: sample-api\nenvironment: dev\n"
+      }
+    },
+    "destination": {
+      "server": "https://kubernetes.default.svc",
+      "namespace": "sample-api-dev"
+    },
+    "syncPolicy": {
+      "automated": {
+        "selfHeal": true,
+        "prune": true
+      }
+    }
+  }
+}
