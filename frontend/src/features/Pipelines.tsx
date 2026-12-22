@@ -220,6 +220,11 @@ function ArtifactDetails({ artifact }: { artifact: Artifact }) {
   );
 }
 
+/** Failures are at the end of a log. */
+const startAtEnd = (element: HTMLElement | null) => {
+  if (element) element.scrollTop = element.scrollHeight;
+};
+
 function JobLog({ run, job, name }: { run: string; job: number; name: string }) {
   const query = useQuery({
     queryKey: ["pipeline-log", run, job],
@@ -234,7 +239,7 @@ function JobLog({ run, job, name }: { run: string; job: number; name: string }) 
         {(log) => (
           <>
             {log.truncated && <p className="text-muted mb-2">Only the end of this log is shown. The full log is on GitHub.</p>}
-            <pre tabIndex={0} className="border-line bg-surface max-h-[32rem] overflow-auto border p-3 text-xs">{log.text}</pre>
+            <pre ref={startAtEnd} tabIndex={0} className="border-line bg-surface max-h-[32rem] overflow-auto border p-3 text-xs">{log.text}</pre>
           </>
         )}
       </Loaded>

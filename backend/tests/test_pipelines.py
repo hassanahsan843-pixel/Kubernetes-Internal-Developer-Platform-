@@ -230,7 +230,7 @@ def test_a_rejected_image_stays_rejected_until_a_new_attempt(waiting, monkeypatc
     assert waiting.sync() == [waiting.artifact]
 
 
-def test_an_outage_neither_passes_nor_rejects(waiting, monkeypatch):
+def test_an_outage_neither_passes_nor_rejects(waiting, monkeypatch, db):
     def down(*_):
         raise evidence.Unavailable("The registry could not be reached.")
 
@@ -240,7 +240,11 @@ def test_an_outage_neither_passes_nor_rejects(waiting, monkeypatch):
         waiting.verify()
     shown = waiting.see()
     assert (shown["status"], shown["reason"]) == ("pending", "The registry could not be reached.")
-    assert waiting.sync() == [waiting.artifact]  # and it is asked again
+    assert waiting.sync() == []  # not again at once
+    db.execute(text("UPDATE artifacts SET updated_at = now() - interval '3 minutes' WHERE id=:i"),
+               {"i": waiting.artifact})  # fmt: skip
+    db.commit()
+    assert waiting.sync() == [waiting.artifact]
 
 
 def test_the_database_refuses_a_verified_artifact_without_proof(waiting, db):

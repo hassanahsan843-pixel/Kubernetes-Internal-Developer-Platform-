@@ -6,9 +6,9 @@ one costs time and never information.
 
 import logging
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -24,6 +24,14 @@ from app.templates.models import TemplateVersion
 
 log = logging.getLogger(__name__)
 PAGES = 10
+RETRY_AFTER = timedelta(minutes=2)
+
+
+def _due():
+    """Unverified artifacts, except those whose last check failed moments ago."""
+    return Artifact.status == "pending", or_(
+        Artifact.reason.is_(None), Artifact.updated_at < func.now() - RETRY_AFTER
+    )
 
 
 def tracked(active_only: bool = False):
@@ -35,7 +43,7 @@ def tracked(active_only: bool = False):
     )
     if active_only:
         busy = select(PipelineRun.service_id).where(PipelineRun.status != "completed")
-        waiting = select(Artifact.service_id).where(Artifact.status == "pending")
+        waiting = select(Artifact.service_id).where(*_due())
         query = query.where(Service.id.in_(busy.union(waiting)) | (Creation.status == "running"))
     return query
 
@@ -72,9 +80,7 @@ def sync(service_id: uuid.UUID, github=GitHub) -> list[uuid.UUID]:
         for run in sorted(changed, key=lambda r: (r["id"], r["run_attempt"])):
             _save(session, service, run, jobs[id(run)])
         session.flush()
-        waiting = select(Artifact.id).where(
-            Artifact.service_id == service_id, Artifact.status == "pending"
-        )
+        waiting = select(Artifact.id).where(Artifact.service_id == service_id, *_due())
         return list(session.scalars(waiting))
 
 
@@ -187,7 +193,7 @@ def _note(artifact_id: uuid.UUID, reason: str) -> None:
     with Session(get_engine()) as session, session.begin():
         saved = session.get(Artifact, artifact_id, with_for_update=True)
         if saved.status == "pending":
-            saved.reason = reason
+            saved.reason, saved.updated_at = reason, datetime.now(UTC)
 
 
 def rerun(run_id: uuid.UUID, github=GitHub) -> None:
