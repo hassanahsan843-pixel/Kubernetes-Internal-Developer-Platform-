@@ -6,7 +6,8 @@
     "values": "# Development settings for sample-api. Released together with the image.\nreplicas: 2\nhostname: sample-api.idp.localhost\nresources:\n  requests: {cpu: 50m, memory: 96Mi}\n  limits: {cpu: 500m, memory: 192Mi}\n"
   },
   "blocked": [
-    "ghcr.io/hassanahsan843-pixel/idp-sample-api@sha256:c947ce315713468f3241346ba6cac199320a1b4a0dae106beca327a52569f831"
+    "ghcr.io/hassanahsan843-pixel/idp-sample-api@sha256:c947ce315713468f3241346ba6cac199320a1b4a0dae106beca327a52569f831",
+    "ghcr.io/hassanahsan843-pixel/idp-sample-api@sha256:149c3ba206a10c70f8045f05dcdd8f9aaf7cc29442de2a2eb52c81d6c33f6c41"
   ],
   "history": [
     {
@@ -31,6 +32,15 @@
       "image": "ghcr.io/hassanahsan843-pixel/idp-sample-api@sha256:c947ce315713468f3241346ba6cac199320a1b4a0dae106beca327a52569f831",
       "seconds": 507,
       "detail": "no result within 420 s: Paused InconclusiveAnalysisRun",
+      "result": "rolled_back",
+      "rolled_back_to": "48913ceb808a36dd6553d2319e2be6f7b5b57f71"
+    },
+    {
+      "time": "2026-12-22T15:13:06Z",
+      "commit": "254596e4dbf723c30a267a527a26101063da5634",
+      "image": "ghcr.io/hassanahsan843-pixel/idp-sample-api@sha256:149c3ba206a10c70f8045f05dcdd8f9aaf7cc29442de2a2eb52c81d6c33f6c41",
+      "seconds": 59,
+      "detail": "RolloutAborted: Rollout aborted update to revision 5: Step-based analysis phase error/failed: Metric \"error-rate\" assessed Failed due to failed (1) > failureLimit (0)",
       "result": "rolled_back",
       "rolled_back_to": "48913ceb808a36dd6553d2319e2be6f7b5b57f71"
     }
