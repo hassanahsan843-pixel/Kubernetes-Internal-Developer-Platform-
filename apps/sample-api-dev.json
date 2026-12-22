@@ -1,0 +1,48 @@
+{
+  "apiVersion": "argoproj.io/v1alpha1",
+  "kind": "Application",
+  "metadata": {
+    "name": "sample-api-dev",
+    "namespace": "argocd"
+  },
+  "spec": {
+    "project": "default",
+    "source": {
+      "repoURL": "https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-.git",
+      "targetRevision": "7dceb847613db86e372d01ae9b328e8c5d28d69a",
+      "path": "charts/idp-service",
+      "helm": {
+        "releaseName": "sample-api",
+        "values": "# Development settings for sample-api. Released together with the image.\nreplicas: 2\nhostname: sample-api.idp.localhost\nresources:\n  requests: {cpu: 50m, memory: 96Mi}\n  limits: {cpu: 500m, memory: 192Mi}\nimage: ghcr.io/hassanahsan843-pixel/idp-sample-api@sha256:af4d965c78b69a5703c902b7057c98f0906e4dcef9f22b381a845a7811a51dea\nversion: 7dceb847613db86e372d01ae9b328e8c5d28d69a\n"
+      }
+    },
+    "destination": {
+      "server": "https://kubernetes.default.svc",
+      "namespace": "sample-api-dev"
+    },
+    "ignoreDifferences": [
+      {
+        "group": "gateway.networking.k8s.io",
+        "kind": "HTTPRoute",
+        "jqPathExpressions": [
+          ".spec.rules[].backendRefs[].weight"
+        ]
+      }
+    ],
+    "syncPolicy": {
+      "automated": {
+        "selfHeal": true,
+        "prune": true
+      },
+      "syncOptions": [
+        "CreateNamespace=true",
+        "RespectIgnoreDifferences=true"
+      ],
+      "managedNamespaceMetadata": {
+        "labels": {
+          "pod-security.kubernetes.io/enforce": "restricted"
+        }
+      }
+    }
+  }
+}
