@@ -9,11 +9,11 @@
     "project": "default",
     "source": {
       "repoURL": "https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-.git",
-      "targetRevision": "02e8cd98714beb2cdc37f3d40878d8788cb13763",
+      "targetRevision": "48913ceb808a36dd6553d2319e2be6f7b5b57f71",
       "path": "charts/idp-service",
       "helm": {
         "releaseName": "sample-api",
-        "values": "# Development settings for sample-api. Released together with the image.\nreplicas: 2\nhostname: sample-api.idp.localhost\nresources:\n  requests: {cpu: 50m, memory: 96Mi}\n  limits: {cpu: 500m, memory: 192Mi}\nimage: ghcr.io/hassanahsan843-pixel/idp-sample-api@sha256:84a6365e4bf58409b1d8d1797fd113fd1749658ada5c3737beaf0ee1a9dd354c\nversion: 02e8cd98714beb2cdc37f3d40878d8788cb13763\n"
+        "values": "# Development settings for sample-api. Released together with the image.\nreplicas: 2\nhostname: sample-api.idp.localhost\nresources:\n  requests: {cpu: 50m, memory: 96Mi}\n  limits: {cpu: 500m, memory: 192Mi}\nimage: ghcr.io/hassanahsan843-pixel/idp-sample-api@sha256:7ba60f81256df5e7c750418c23368a84e7e9f2652c25e2efb12b1f29e5b208bb\nversion: 48913ceb808a36dd6553d2319e2be6f7b5b57f71\n"
       }
     },
     "destination": {
