@@ -196,3 +196,32 @@ test("an outdated service offers an upgrade, then links to its pull request", as
   expect(screen.getByText("Conflicts in app/main.py")).toBeTruthy();
   expect(sent.find((request) => request.method === "POST")!.body).toEqual({ template_version_id: "v2" });
 });
+
+const RUN = {
+  id: "r1", service_id: "s1", service: "shop-api", application_id: "a1", attempt: 1, event: "push", branch: "main",
+  commit_sha: "c".repeat(40), title: "Add checkout", url: "https://github.com/x/actions/runs/1", status: "completed",
+  conclusion: "failure", started_at: "2026-01-01T00:00:00Z", finished_at: "2026-01-01T00:02:05Z", artifact_status: null,
+};
+
+test("a failed pipeline opens at the log of the job that failed", async () => {
+  const job = { status: "completed", started_at: RUN.started_at, finished_at: RUN.finished_at, failed_step: null };
+  replies["GET /pipelines"] = { body: { items: [RUN], next_cursor: null } };
+  replies["GET /pipelines/r1"] = {
+    body: { ...RUN, artifact: null, jobs: [{ ...job, id: 1, name: "ci / verify", conclusion: "success" }, { ...job, id: 2, name: "ci / secure", conclusion: "failure", failed_step: "Insecure code" }] },
+  };
+  replies["GET /pipelines/r1/logs"] = { body: { text: "eval is dangerous", truncated: true } };
+  const user = open("/pipelines");
+  expect(await screen.findByText("2 min 5 s")).toBeTruthy();
+  await user.click(screen.getByRole("link", { name: "Add checkout" }));
+  expect(await screen.findByText("eval is dangerous")).toBeTruthy();
+  expect(screen.getByText("Failed at: Insecure code")).toBeTruthy();
+  expect(screen.getByText(/Only the end of this log/)).toBeTruthy();
+});
+
+test("a rejected image says why and that it cannot be deployed", async () => {
+  const artifact = { status: "rejected", reason: "The image has no valid signature.", image: "x", digest: null, signer: null, components: null, vulnerabilities: null, scanned_at: null, verified_at: null };
+  replies["GET /pipelines/r1"] = { body: { ...RUN, conclusion: "success", artifact_status: "rejected", artifact, jobs: [] } };
+  open("/pipelines/r1");
+  expect(await screen.findByText("The image has no valid signature.")).toBeTruthy();
+  expect(screen.getByText("This image cannot be deployed.")).toBeTruthy();
+});

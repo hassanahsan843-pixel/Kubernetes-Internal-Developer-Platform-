@@ -31,7 +31,13 @@ MATRIX = {
 SCOPES = {"T": Scope.TEAM, "A": Scope.ANY, "-": None}
 CASES = [(role, permission, SCOPES[cell]) for permission, row in MATRIX.items()
          for role, cell in zip(ROLES, row.split(), strict=True)]  # fmt: skip
-PUBLIC = {"/api/v1/auth/login", "/api/v1/auth/callback", "/healthz", "/readyz"}
+PUBLIC = {
+    "/api/v1/auth/login",
+    "/api/v1/auth/callback",
+    "/healthz",
+    "/readyz",
+    "/api/v1/webhooks/github",
+}  # checked by signature instead
 
 
 def test_the_matrix_covers_every_role_and_permission():
@@ -69,13 +75,16 @@ REQUESTS = {
     "catalog.read": [("GET", "/applications"), ("GET", f"/applications/{NOBODY}"),
                      ("GET", "/teams"), ("GET", f"/teams/{NOBODY}/members"), ("GET", "/dashboard"),
                      ("GET", "/templates"), ("GET", "/creations/availability"),
-                     ("GET", f"/creations/{NOBODY}")],
+                     ("GET", f"/creations/{NOBODY}"), ("GET", "/pipelines"),
+                     ("GET", f"/pipelines/{NOBODY}"), ("GET", f"/pipelines/{NOBODY}/logs?job=1"),
+                     ("GET", f"/artifacts/{NOBODY}")],
     "template.manage": [("POST", f"/templates/{NOBODY}/versions")],
     "catalog.write": [("POST", "/applications"), ("PATCH", f"/applications/{NOBODY}"),
                       ("POST", f"/applications/{NOBODY}/services"),
                       ("POST", f"/applications/{NOBODY}/creations"),
                       ("POST", f"/creations/{NOBODY}/retry"),
-                      ("POST", f"/services/{NOBODY}/template-upgrade")],
+                      ("POST", f"/services/{NOBODY}/template-upgrade"),
+                      ("POST", f"/pipelines/{NOBODY}/rerun")],
     "audit.read": [("GET", "/audit-logs"), ("GET", "/audit-logs/verification")],
     "access.manage": [("GET", "/users"), ("PUT", f"/users/{NOBODY}/roles"), ("POST", "/teams"),
                       ("PUT", f"/teams/{NOBODY}/members/{NOBODY}"),

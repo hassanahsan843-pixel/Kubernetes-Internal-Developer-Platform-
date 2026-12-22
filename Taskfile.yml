@@ -81,7 +81,7 @@ tasks:
   backend-test:
     internal: true
     cmds:
-      - docker compose -f compose.test.yaml run --build --rm tests
+      - sh scripts/test_backend.sh
       - defer: docker compose -f compose.test.yaml down -v
 
   portal-test:

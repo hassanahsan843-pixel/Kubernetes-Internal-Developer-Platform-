@@ -23,7 +23,8 @@ PERMISSIONS = {
     "contents": "write",  # first commit and upgrade branches
     "workflows": "write",  # the pipeline file is part of the first commit
     "pull_requests": "write",  # template upgrades
-    "actions": "read",  # result of the first pipeline
+    "actions": "write",
+    "packages": "read",  # result of the first pipeline
 }
 
 

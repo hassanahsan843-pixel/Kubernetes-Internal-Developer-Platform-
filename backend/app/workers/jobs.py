@@ -20,6 +20,9 @@ from app.core.db import get_engine
 from app.core.idempotency import StoredResponse
 from app.creations.github import GitHubError
 from app.creations.service import advance, fail
+from app.pipelines import service as pipelines
+from app.pipelines.evidence import Unavailable
+from app.pipelines.models import PipelineRun, WebhookDelivery
 from app.upgrades import service as upgrades
 
 log = logging.getLogger(__name__)
@@ -33,10 +36,21 @@ def enqueue(session: Session, task, *, delay_seconds: int = 0, **arguments) -> i
     options = {"connection": session.connection().connection.driver_connection}
     if delay_seconds:
         options["schedule_in"] = {"seconds": delay_seconds}
-    for name in ("creation_id", "upgrade_id"):
+    for name in ("creation_id", "upgrade_id", "run_id"):
         if name in arguments:
             options["lock"] = f"{name}:{arguments[name]}"  # never two workers on the same one
     return task.configure(**options).defer(**arguments)
+
+
+def enqueue_once(session: Session, task, name: str, **arguments) -> None:
+    """Add a job unless the same one is already waiting."""
+    try:
+        with session.begin_nested():
+            connection = session.connection().connection.driver_connection
+            lock = f"{name}:running"
+            task.configure(connection=connection, queueing_lock=name, lock=lock).defer(**arguments)
+    except procrastinate.exceptions.AlreadyEnqueued:
+        pass
 
 
 @jobs.task(name="application.activate", retry=_retry)
@@ -92,6 +106,44 @@ def refresh_template_versions(timestamp: int) -> None:
     upgrades.refresh()
 
 
+@jobs.task(name="pipelines.sync", retry=_retry)
+def sync_pipelines(service_id: str) -> None:
+    waiting = pipelines.sync(uuid.UUID(service_id))
+    with Session(get_engine()) as session, session.begin():
+        for artifact in waiting:
+            enqueue_once(session, verify_artifact, f"verify:{artifact}", artifact_id=str(artifact))
+
+
+@jobs.task(name="artifact.verify")
+def verify_artifact(artifact_id: str) -> None:
+    """The next poll asks again, so an outage never exhausts this job."""
+    try:
+        pipelines.verify(uuid.UUID(artifact_id))
+    except (Unavailable, GitHubError) as error:
+        log.warning("artifact not verified yet: %s", error)
+
+
+@jobs.task(name="pipeline.rerun", retry=_retry)
+def rerun_pipeline(run_id: str) -> None:
+    run = uuid.UUID(run_id)
+    pipelines.rerun(run)
+    with Session(get_engine()) as session, session.begin():
+        service = session.scalar(select(PipelineRun.service_id).where(PipelineRun.id == run))
+        enqueue_once(session, sync_pipelines, f"sync:{service}", service_id=str(service))
+
+
+@jobs.periodic(cron="* * * * * */30")
+@jobs.task(name="pipelines.poll", queueing_lock="poll")
+def poll_pipelines(timestamp: int) -> None:
+    """Every 30 seconds for services with work in progress, every 2 minutes for the rest."""
+    if not get_settings().github_available:
+        return
+    with Session(get_engine()) as session, session.begin():
+        everything = timestamp % 120 < 30
+        for service in session.scalars(pipelines.tracked(active_only=not everything)):
+            enqueue_once(session, sync_pipelines, f"sync:{service.id}", service_id=str(service.id))
+
+
 @jobs.periodic(cron="17 3 * * *")
 @jobs.task(name="retention.clean", queueing_lock="retention", retry=_retry)
 def clean_expired(timestamp: int) -> None:
@@ -99,6 +151,7 @@ def clean_expired(timestamp: int) -> None:
         for model, column, keep in (
             (LoginSession, LoginSession.expires_at, "7 days"),
             (StoredResponse, StoredResponse.created_at, "7 days"),
+            (WebhookDelivery, WebhookDelivery.received_at, "30 days"),
         ):
             session.execute(delete(model).where(column < func.now() - text(f"interval '{keep}'")))
 

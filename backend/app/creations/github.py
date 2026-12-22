@@ -15,6 +15,7 @@ from app.core.config import get_settings
 
 INITIAL_MESSAGE = "Create the service from the platform template"
 MAX_ARCHIVE = 50 * 1024 * 1024
+LARGEST_LOG = 512 * 1024
 RULESET = "platform: protect main"
 
 
@@ -82,7 +83,8 @@ class GitHub:
         self.client.headers["Authorization"] = f"Bearer {assertion}"
         installation = self._call("GET", f"/orgs/{self.owner}/installation")
         token = self._call("POST", f"/app/installations/{installation['id']}/access_tokens")
-        self.client.headers["Authorization"] = f"Bearer {token['token']}"
+        self.token = token["token"]  # valid for an hour
+        self.client.headers["Authorization"] = f"Bearer {self.token}"
 
     def ensure_repository(self, name: str, marker: str) -> str:
         """Create the repository, or recognise the one this same request created."""
@@ -235,6 +237,45 @@ class GitHub:
     def open_pull(self, name: str, branch: str, title: str, body: str, *, draft: bool) -> str:
         request = {"title": title, "head": branch, "base": "main", "body": body, "draft": draft}
         return self._call("POST", f"/repos/{self.owner}/{name}/pulls", json=request)["html_url"]
+
+    # --- Pipelines ---
+
+    def runs(self, name: str, page: int) -> list[dict]:
+        params = {"per_page": 100, "page": page}
+        path = f"/repos/{self.owner}/{name}/actions/runs"
+        return self._call("GET", path, params=params)["workflow_runs"]
+
+    def run(self, name: str, run: int) -> dict:
+        return self._call("GET", f"/repos/{self.owner}/{name}/actions/runs/{run}")
+
+    def run_attempt(self, name: str, run: int, attempt: int) -> dict:
+        path = f"/repos/{self.owner}/{name}/actions/runs/{run}/attempts/{attempt}"
+        return self._call("GET", path)
+
+    def run_jobs(self, name: str, run: int, attempt: int) -> list[dict]:
+        path = f"/repos/{self.owner}/{name}/actions/runs/{run}/attempts/{attempt}/jobs"
+        return self._call("GET", path, params={"per_page": 100})["jobs"]
+
+    def rerun(self, name: str, run: int, *, only_failed: bool) -> None:
+        action = "rerun-failed-jobs" if only_failed else "rerun"
+        self._call("POST", f"/repos/{self.owner}/{name}/actions/runs/{run}/{action}")
+
+    def job_log(self, name: str, job: int) -> tuple[bytes | None, bool]:
+        """The end of a job's log, where failures are, and whether the start was cut off."""
+        url = f"/repos/{self.owner}/{name}/actions/jobs/{job}/logs"
+        kept, total = b"", 0
+        try:
+            with self.client.stream("GET", url, follow_redirects=True) as reply:
+                if reply.status_code in (404, 410):
+                    return None, False
+                if not reply.is_success:
+                    raise GitHubError(f"GitHub answered {reply.status_code} for the log.")
+                for part in reply.iter_bytes():
+                    total += len(part)
+                    kept = (kept + part)[-LARGEST_LOG:]
+        except httpx.HTTPError as error:
+            raise GitHubError("GitHub could not be reached.", retry=True) from error
+        return kept, total > LARGEST_LOG
 
     def build_result(self, name: str, commit: str) -> str | None:
         """The conclusion of the newest pipeline for a commit, or None while it runs."""

@@ -7,6 +7,7 @@ import { Catalog } from "../features/Catalog";
 import { CreateService, CreationProgress } from "../features/CreateService";
 import { Dashboard } from "../features/Dashboard";
 import { Login } from "../features/Login";
+import { PipelineRun, Pipelines } from "../features/Pipelines";
 import { RegisterApplication } from "../features/RegisterApplication";
 import { Settings } from "../features/Settings";
 import { TeamPage, Teams } from "../features/Teams";
@@ -17,7 +18,7 @@ import { useMutation } from "@tanstack/react-query";
 
 const TITLES: [string, string][] = [
   ["/applications", "Applications"], ["/teams", "Teams"], ["/audit", "Audit log"],
-  ["/templates", "Templates"], ["/creations", "Create a service"], ["/settings", "Settings"], ["/login", "Sign in"], ["/", "Overview"],
+  ["/pipelines", "Pipelines"], ["/templates", "Templates"], ["/creations", "Create a service"], ["/settings", "Settings"], ["/login", "Sign in"], ["/", "Overview"],
 ];
 
 export function App() {
@@ -49,6 +50,7 @@ function Shell({ me }: { me: Me }) {
   const links = [
     ["/", "Overview", can(me, "catalog.read")],
     ["/applications", "Applications", can(me, "catalog.read")],
+    ["/pipelines", "Pipelines", can(me, "catalog.read")],
     ["/templates", "Templates", can(me, "catalog.read")],
     ["/teams", "Teams", can(me, "catalog.read")],
     ["/audit", "Audit log", can(me, "audit.read")],
@@ -91,6 +93,8 @@ function Shell({ me }: { me: Me }) {
               <Route path="/applications/:id" element={<ApplicationDetails me={me} />} />
               <Route path="/applications/:id/create" element={<CreateService />} />
               <Route path="/creations/:id" element={<CreationProgress me={me} />} />
+              <Route path="/pipelines" element={<Pipelines />} />
+              <Route path="/pipelines/:id" element={<PipelineRun me={me} />} />
               <Route path="/templates" element={<Templates me={me} />} />
               <Route path="/teams" element={<Teams me={me} />} />
               <Route path="/teams/:id" element={<TeamPage me={me} />} />
