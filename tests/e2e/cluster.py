@@ -21,7 +21,7 @@ IMAGE = (
     "ghcr.io/hassanahsan843-pixel/idp-sample-api"
     "@sha256:bbca8e681a12c160537dea563307e0687a71f7a665d4e610e0813aae6af63b44"
 )
-DISRUPTED, SCALED, PROBE = "g4-web", "g4-scale", "g4-probe"
+DISRUPTED, SCALED, WORKER, PROBE = "g4-web", "g4-scale", "g4-worker", "g4-probe"
 results = []
 
 
@@ -230,7 +230,8 @@ def scaling(namespace, service):
     with Traffic(service, threads=8, pause=0) as traffic:
         up = wait("more pods", lambda: replicas() >= 4 and healthy(namespace, service, 4), 100)
     check("scale up", up is not None, f"2 to {replicas()} pods in {up} s, {traffic.summary()}")
-    with Traffic(service) as traffic:
+    # Light enough that two pods are plenty, but steady enough to notice a lost request.
+    with Traffic(service, threads=2, pause=0.5) as traffic:
         down = wait("fewer pods", lambda: replicas() == 2, 150)
         time.sleep(7)
     check("scale down", down is not None and not traffic.failed,
@@ -314,7 +315,7 @@ def open_probe():
 
 
 def main():
-    names = [f"{DISRUPTED}-dev", f"{SCALED}-production", PROBE]
+    names = [f"{DISRUPTED}-dev", f"{SCALED}-production", f"{WORKER}-staging", PROBE]
     present = {n["metadata"]["name"] for n in read("get", "ns")["items"]}
     if left := present & set(names):
         sys.exit(f"Left over from another run, delete first: {', '.join(sorted(left))}")
@@ -325,12 +326,16 @@ def main():
         with ThreadPoolExecutor(3) as pool:
             first = pool.submit(deploy, DISRUPTED, "dev")
             second = pool.submit(deploy, SCALED, "production", **scale)
+            third = pool.submit(deploy, WORKER, "staging", workload="worker")
             pool.submit(open_probe).result()
-            web, scaled = first.result(), second.result()
+            web, scaled, worker = first.result(), second.result(), third.result()
         kube("wait", "-n", PROBE, "--for=condition=Ready", "pod", "--all", "--timeout=80s")
-        for namespace, service in ((web, DISRUPTED), (scaled, SCALED)):
+        for namespace, service in ((web, DISRUPTED), (scaled, SCALED), (worker, WORKER)):
             took = wait(f"{service} to start", lambda n=namespace, s=service: healthy(n, s, 2), 90)
             check(f"{service} starts with 2 pods", took is not None)
+        inside = pods(worker, WORKER)[0]["status"]["podIP"]
+        check("isolation, a worker accepts no connection",
+              not connects(PROBE, "probe", f"http://{inside}:8080/livez"))  # fmt: skip
         limits(web)
         isolation(web, DISRUPTED, scaled, SCALED)
         with ThreadPoolExecutor(2) as pool:
