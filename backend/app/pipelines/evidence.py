@@ -63,7 +63,7 @@ class Expected:
 
 def find_digest(name: str, tag: str, token: str = "", registry: str = "ghcr.io",
                 transport: httpx.BaseTransport | None = None) -> str:  # fmt: skip
-    """Resolve a tag to the content it names right now."""
+    """Resolve a tag to the content it names right now. Public images need no token."""
     auth = ("x-access-token", token) if token else None
     try:
         with httpx.Client(base_url=f"https://{registry}", timeout=20, transport=transport) as http:

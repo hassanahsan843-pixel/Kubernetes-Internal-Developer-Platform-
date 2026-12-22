@@ -1,6 +1,6 @@
 # G3 status: CI and artifacts
 
-Run on 2026-12-22. G3 is built. It is not closed, because the platform may not yet read the organization's private images.
+Run on 2026-12-22. G3 is built. It is not closed, because the platform cannot yet read the organization's private images.
 
 | Exit gate | Status |
 |---|---|
@@ -17,11 +17,17 @@ Run on 2026-12-22. G3 is built. It is not closed, because the platform may not y
 - An artifact counts as verified only if a published version of the shared pipeline signed it, for that exact repository, commit and `main`, with all three pieces of evidence and no fixable critical vulnerability. The database refuses a verified artifact without proof.
 - If the registry or signature service is unreachable, the artifact stays pending. It is neither passed nor rejected.
 - A webhook receiver that checks the signature and ignores repeats. A notification only starts a poll, so nothing in it is trusted. It is off until `IDP_GITHUB_WEBHOOK_SECRET` is set, because GitHub cannot reach a laptop.
-- Portal pages for pipeline history, one pipeline with its image and logs, and running a pipeline again.
+- Portal pages for pipeline history, one pipeline with its image and logs, and running a pipeline again. That was tried on a real failed pipeline: attempt 2 ran and the fault was blocked again.
 
-## Needed from the organization owner
+## Reading private images
 
-The App needs **Packages: read**, to check images, and **Actions: read and write**, to run a pipeline again. New Apps made with `scripts/github_app.py` already ask for both.
+The App was given **Packages: read**, and its token carries it, but the registry still answers "installation not allowed to Read organization package". GitHub documents that Packages accepts only classic personal access tokens outside its own pipelines. So the platform uses a second key that can do nothing except read packages:
+
+1. Create a classic token with the single scope `read:packages` and an expiry date.
+2. Run `python scripts/registry_token.py` and paste it. The script refuses any other scope.
+3. Run `docker compose up -d --wait`.
+
+The key belongs to the person who made it and must be replaced when it expires. Until then, images stay pending and cannot be used. The App's Packages permission is not needed and can be set back to **No access**.
 
 ## Differences from the plan
 

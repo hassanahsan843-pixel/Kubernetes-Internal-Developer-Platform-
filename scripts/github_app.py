@@ -23,8 +23,7 @@ PERMISSIONS = {
     "contents": "write",  # first commit and upgrade branches
     "workflows": "write",  # the pipeline file is part of the first commit
     "pull_requests": "write",  # template upgrades
-    "actions": "write",
-    "packages": "read",  # result of the first pipeline
+    "actions": "write",  # follow pipelines and run them again
 }
 
 
@@ -35,6 +34,11 @@ def save(owner, app):
         "IDP_GITHUB_APP_ID": str(app["id"]),
         "IDP_GITHUB_APP_PRIVATE_KEY": f'"{key}"',
     }
+    store(values)
+
+
+def store(values):
+    """Replace settings in .env."""
     lines = ENV.read_text(encoding="ascii").splitlines()
     lines = [line for line in lines if line.split("=")[0] not in values]
     lines += [f"{name}={value}" for name, value in values.items()]

@@ -83,8 +83,7 @@ class GitHub:
         self.client.headers["Authorization"] = f"Bearer {assertion}"
         installation = self._call("GET", f"/orgs/{self.owner}/installation")
         token = self._call("POST", f"/app/installations/{installation['id']}/access_tokens")
-        self.token = token["token"]  # valid for an hour
-        self.client.headers["Authorization"] = f"Bearer {self.token}"
+        self.client.headers["Authorization"] = f"Bearer {token['token']}"
 
     def ensure_repository(self, name: str, marker: str) -> str:
         """Create the repository, or recognise the one this same request created."""

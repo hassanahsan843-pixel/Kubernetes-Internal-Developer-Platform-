@@ -185,7 +185,7 @@ def waiting(case):
         (run,) = case.runs()["items"]
         return case.http.get(f"/api/v1/pipelines/{run['id']}").json()["artifact"]
 
-    case.verify = lambda: pipelines.verify(artifact, case.fake.client)
+    case.verify = lambda: pipelines.verify(artifact)
     case.see, case.artifact = see, artifact
     return case
 
@@ -200,11 +200,13 @@ PROOF = evidence.Evidence(
 
 def test_a_verified_image_records_what_was_proven(waiting, monkeypatch):
     asked = []
+    monkeypatch.setattr(get_settings(), "registry_token", secret("registry-test"))
     monkeypatch.setattr(evidence, "find_digest", lambda *a: DIGEST)
     monkeypatch.setattr(evidence, "check", lambda *a: asked.append(a) or PROOF)
     waiting.verify()
     waiting.verify()  # the second time there is nothing to do
-    ((image, expected, _),) = asked
+    ((image, expected, token),) = asked
+    assert token == "registry-test"
     assert image == f"ghcr.io/example-org/idp-{waiting.slug}@{DIGEST}"
     assert expected.repository == f"example-org/{waiting.slug}"
     assert expected.commit == f"{5:040x}"
@@ -235,7 +237,6 @@ def test_an_outage_neither_passes_nor_rejects(waiting, monkeypatch, db):
         raise evidence.Unavailable("The registry could not be reached.")
 
     monkeypatch.setattr(evidence, "find_digest", down)
-    monkeypatch.setattr(pipelines, "GitHub", waiting.fake.client)
     with pytest.raises(evidence.Unavailable):
         waiting.verify()
     shown = waiting.see()
@@ -412,12 +413,12 @@ def test_forged_notifications_are_refused(case, db, monkeypatch):
     assert _send(body, tamper=b" ").status_code == 401
     assert _send(b"x" * (1024 * 1024 + 1)).status_code == 413
     assert _send(b"[]").status_code == 400
-    monkeypatch.setattr(get_settings(), "github_webhook_secret", evidence_secret(""))
+    monkeypatch.setattr(get_settings(), "github_webhook_secret", secret(""))
     assert _send(body, secret="").status_code == 401  # switched off means refused
     assert _queued(db, case.service) == 0
 
 
-def evidence_secret(value):
+def secret(value):
     return type(get_settings().github_webhook_secret)(value)
 
 

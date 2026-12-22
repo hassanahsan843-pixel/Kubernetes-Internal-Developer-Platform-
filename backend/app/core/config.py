@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     github_owner: str = ""
     github_app_id: str = ""
     github_app_private_key: SecretStr = SecretStr("")
+    # A classic token with only read:packages. The registry does not accept GitHub Apps.
+    registry_token: SecretStr = SecretStr("")
     github_webhook_secret: SecretStr = SecretStr("")  # empty means webhooks are refused
     template_source: str = (
         "https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-.git"

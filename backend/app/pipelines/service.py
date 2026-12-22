@@ -147,7 +147,7 @@ def signers(session: Session, current: uuid.UUID | None) -> tuple[str, ...]:
     return tuple(f"{pipeline}@{commit}" for commit in dict.fromkeys(commits))
 
 
-def verify(artifact_id: uuid.UUID, github=GitHub) -> None:
+def verify(artifact_id: uuid.UUID) -> None:
     """Check one artifact. Raises Unavailable when the check could not run."""
     settings = get_settings()
     with Session(get_engine(), expire_on_commit=False) as session:
@@ -163,8 +163,7 @@ def verify(artifact_id: uuid.UUID, github=GitHub) -> None:
     name = f"{settings.github_owner.lower()}/idp-{slug}"
     image, digest, proof, reason = f"ghcr.io/{name}", None, None, None
     expected = evidence.Expected(allowed, f"{settings.github_owner}/{slug}", artifact.commit_sha)
-    with github() as api:
-        token = api.token
+    token = settings.registry_token.get_secret_value()
     try:
         digest = evidence.find_digest(name, f"sha-{artifact.commit_sha}", token)
         proof = evidence.check(f"{image}@{digest}", expected, token)
