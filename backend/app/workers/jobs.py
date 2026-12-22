@@ -20,6 +20,7 @@ from app.core.db import get_engine
 from app.core.idempotency import StoredResponse
 from app.creations.github import GitHubError
 from app.creations.service import advance, fail
+from app.upgrades import service as upgrades
 
 log = logging.getLogger(__name__)
 MAX_ATTEMPTS = 5
@@ -32,8 +33,9 @@ def enqueue(session: Session, task, *, delay_seconds: int = 0, **arguments) -> i
     options = {"connection": session.connection().connection.driver_connection}
     if delay_seconds:
         options["schedule_in"] = {"seconds": delay_seconds}
-    if creation := arguments.get("creation_id"):
-        options["lock"] = f"creation:{creation}"  # never two workers on one creation
+    for name in ("creation_id", "upgrade_id"):
+        if name in arguments:
+            options["lock"] = f"{name}:{arguments[name]}"  # never two workers on the same one
     return task.configure(**options).defer(**arguments)
 
 
@@ -68,6 +70,26 @@ def create_service(context: procrastinate.JobContext, creation_id: str) -> None:
     if not finished:
         with Session(get_engine()) as session, session.begin():
             enqueue(session, create_service, delay_seconds=10, creation_id=creation_id)
+
+
+@jobs.task(name="service.upgrade", retry=_retry, pass_context=True)
+def upgrade_service(context: procrastinate.JobContext, upgrade_id: str) -> None:
+    upgrade = uuid.UUID(upgrade_id)
+    try:
+        upgrades.advance(upgrade)
+    except Exception as error:
+        known = isinstance(error, GitHubError)
+        if (error.retry if known else True) and context.job.attempts + 1 < MAX_ATTEMPTS:
+            raise
+        log.exception("template upgrade failed")
+        upgrades.fail(upgrade, str(error) if known else "An internal error stopped the upgrade.")
+
+
+@jobs.periodic(cron="*/15 * * * *")
+@jobs.task(name="templates.refresh", queueing_lock="refresh")
+def refresh_template_versions(timestamp: int) -> None:
+    """Upgrades take effect when their pull request merges, which happens on GitHub."""
+    upgrades.refresh()
 
 
 @jobs.periodic(cron="17 3 * * *")

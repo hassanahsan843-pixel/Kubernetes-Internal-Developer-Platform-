@@ -24,3 +24,7 @@ class Service(Record):
     runtime: Mapped[str] = mapped_column(String(20))
     tier: Mapped[int]
     repository_url: Mapped[str | None] = mapped_column(String(300))
+    # The version on the main branch now, not the one it was created from.
+    template_version_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("template_versions.id"), index=True
+    )

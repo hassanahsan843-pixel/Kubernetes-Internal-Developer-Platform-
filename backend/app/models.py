@@ -11,6 +11,7 @@ from app.core import idempotency
 from app.creations import models as creations
 from app.teams import models as teams
 from app.templates import models as templates
+from app.upgrades import models as upgrades
 from app.users import models as users
 
 __all__ = [
@@ -21,5 +22,6 @@ __all__ = [
     "idempotency",
     "teams",
     "templates",
+    "upgrades",
     "users",
 ]

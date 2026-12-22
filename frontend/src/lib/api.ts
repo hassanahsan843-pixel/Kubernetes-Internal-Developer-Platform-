@@ -64,7 +64,17 @@ export type Application = {
   status: "registering" | "active" | "retired";
   version: number;
 };
-export type Service = { id: string; slug: string; runtime: string; tier: number; repository_url: string | null; creation_id: string | null };
+export type Upgrade = {
+  to_version: string;
+  status: "running" | "failed" | "opened";
+  error: string | null;
+  pull_request_url: string | null;
+  conflicts: string[];
+};
+export type Service = { id: string; slug: string; runtime: string; tier: number; repository_url: string | null; creation_id: string | null;
+  template: { name: string; version: string; newest_version: string; newest_version_id: string } | null;
+  upgrade: Upgrade | null;
+};
 export type Team = { id: string; slug: string; name: string; cost_center: string | null };
 export type Person = { id: string; name: string; email: string };
 export type User = Person & { active: boolean; roles: string[] };

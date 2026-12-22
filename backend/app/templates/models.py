@@ -20,3 +20,7 @@ class TemplateVersion(Record):
     template_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("templates.id"))
     version: Mapped[str] = mapped_column(String(20))
     commit_sha: Mapped[str] = mapped_column(String(40))
+
+
+def version_order(version: TemplateVersion) -> tuple[int, ...]:
+    return tuple(map(int, version.version.split(".")))

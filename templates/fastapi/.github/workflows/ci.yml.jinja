@@ -5,6 +5,6 @@ on:
 permissions: {}
 jobs:
   ci:
-    uses: hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-/.github/workflows/service-ci.yml@main
+    uses: hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-/.github/workflows/service-ci.yml@{{ _copier_conf.vcs_ref_hash }}
     permissions: {contents: read, packages: write, id-token: write}
     with: {service: "{{ service }}", path: "."}

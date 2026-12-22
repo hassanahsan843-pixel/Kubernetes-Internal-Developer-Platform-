@@ -29,6 +29,11 @@ class Settings(BaseSettings):
     worker_stalled_seconds: float = 30
 
     @property
+    def github_available(self) -> bool:
+        key = self.github_app_private_key.get_secret_value()
+        return bool(self.github_owner and self.github_app_id and key)
+
+    @property
     def sqlalchemy_url(self) -> str:
         url = self.database_url.get_secret_value()
         return url.replace("postgresql://", "postgresql+psycopg://", 1)

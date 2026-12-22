@@ -5,7 +5,7 @@ crash finishes the work instead of repeating it.
 """
 
 import time
-from base64 import b64encode
+from base64 import b64decode, b64encode
 
 import httpx
 from joserfc import jwt
@@ -14,6 +14,7 @@ from joserfc.jwk import RSAKey
 from app.core.config import get_settings
 
 INITIAL_MESSAGE = "Create the service from the platform template"
+MAX_ARCHIVE = 50 * 1024 * 1024
 RULESET = "platform: protect main"
 
 
@@ -162,6 +163,78 @@ class GitHub:
             "rules": rules,
         }
         self._call("POST", base, json=body)
+
+    # --- Template upgrades ---
+
+    def main_commit(self, name: str) -> str:
+        return self._call("GET", f"/repos/{self.owner}/{name}/git/ref/heads/main")["object"]["sha"]
+
+    def branch_base(self, name: str, branch: str) -> str | None:
+        """The commit a branch of ours started from, if the branch exists."""
+        base = f"/repos/{self.owner}/{name}"
+        found = self._call("GET", f"{base}/git/ref/heads/{branch}", missing_ok=True)
+        if not found:
+            return None
+        commit = self._call("GET", f"{base}/git/commits/{found['object']['sha']}")
+        return commit["parents"][0]["sha"]
+
+    def read_file(self, name: str, path: str, ref: str = "main") -> bytes | None:
+        url = f"/repos/{self.owner}/{name}/contents/{path}"
+        found = self._call("GET", url, missing_ok=True, params={"ref": ref})
+        return b64decode(found["content"]) if found and found.get("type") == "file" else None
+
+    def archive(self, name: str, commit: str) -> bytes:
+        """All files of a commit, as a compressed archive."""
+        url = f"/repos/{self.owner}/{name}/tarball/{commit}"
+        content = bytearray()
+        try:
+            with self.client.stream("GET", url, follow_redirects=True) as reply:
+                if not reply.is_success:
+                    raise GitHubError(
+                        f"GitHub answered {reply.status_code} for the repository's files.",
+                        retry=reply.status_code >= 500,
+                    )
+                for part in reply.iter_bytes():
+                    content += part
+                    if len(content) > MAX_ARCHIVE:
+                        raise GitHubError("The repository is too large to upgrade automatically.")
+        except httpx.HTTPError as error:
+            raise GitHubError("GitHub could not be reached.", retry=True) from error
+        return bytes(content)
+
+    def ensure_branch(self, name: str, branch: str, parent: str, message: str,
+                      changes: dict[str, tuple[str, bytes] | None]) -> None:  # fmt: skip
+        """Create a branch holding one commit. None as a change deletes the file."""
+        if self.branch_base(name, branch):
+            return
+        base = f"/repos/{self.owner}/{name}"
+        tree = []
+        for path, change in sorted(changes.items()):
+            sha, mode = None, "100644"
+            if change:
+                mode, content = change
+                body = {"content": b64encode(content).decode(), "encoding": "base64"}
+                sha = self._call("POST", f"{base}/git/blobs", json=body)["sha"]
+            tree.append({"path": path, "mode": mode, "type": "blob", "sha": sha})
+        start = self._call("GET", f"{base}/git/commits/{parent}")["tree"]["sha"]
+        body = {"base_tree": start, "tree": tree}
+        tree_sha = self._call("POST", f"{base}/git/trees", json=body)["sha"]
+        body = {"message": message, "tree": tree_sha, "parents": [parent]}
+        commit = self._call("POST", f"{base}/git/commits", json=body)["sha"]
+        body = {"ref": f"refs/heads/{branch}", "sha": commit}
+        self._call("POST", f"{base}/git/refs", json=body)
+
+    def pulls(self, name: str, **query) -> list[dict]:
+        params = {"per_page": 100, **query}
+        return self._call("GET", f"/repos/{self.owner}/{name}/pulls", params=params)
+
+    def pull_for(self, name: str, branch: str) -> str | None:
+        found = self.pulls(name, head=f"{self.owner}:{branch}", state="all")
+        return found[0]["html_url"] if found else None
+
+    def open_pull(self, name: str, branch: str, title: str, body: str, *, draft: bool) -> str:
+        request = {"title": title, "head": branch, "base": "main", "body": body, "draft": draft}
+        return self._call("POST", f"/repos/{self.owner}/{name}/pulls", json=request)["html_url"]
 
     def build_result(self, name: str, commit: str) -> str | None:
         """The conclusion of the newest pipeline for a commit, or None while it runs."""

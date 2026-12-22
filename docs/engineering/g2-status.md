@@ -1,41 +1,37 @@
 # G2 status: golden paths
 
-As of 2026-12-22. **G2 is not finished.** Its exit gate needs real repositories, and those need a GitHub organization and App.
+As of 2026-12-22. **G2 is not finished.** Its exit gate needs real repositories, and those need a GitHub App in the organization.
 
 | Exit gate | Status |
 |---|---|
-| The wizard produces a repository whose first pipeline is green | **Not run.** Needs the GitHub App below |
-| Interrupting creation at every step still produces exactly one repository | Met against a simulated GitHub: the workflow was stopped before and after every call, then resumed. Not yet run against the real one |
-| A template upgrade opens a correct pull request | **Not built** |
+| The wizard produces a repository whose first pipeline is green | **Not run.** Needs the GitHub App below. `tests/e2e/golden_path.py` is ready to run it |
+| Interrupting creation at every step still produces exactly one repository | Met against a simulated GitHub: stopped before and after every call, then resumed. Not yet run against the real one |
+| A template upgrade opens a correct pull request | Merging is tested with real Git repositories. The pull request is tested only against the simulated GitHub |
 
 ## Built
 
 - FastAPI and background worker templates. A check generates each one with the longest allowed name, then lints, tests, builds and probes it. CI runs it on every push.
 - A creation workflow in five saved steps: generate, repository, push, protect, first pipeline. It never overwrites a repository or commit it did not create.
-- Portal pages for templates and the creation wizard. Until GitHub is connected, the wizard says so.
+- Template upgrades through a pull request. The developer's changes are kept. Conflicts are left visible, and the pull request opens as a draft that names the files.
+- The upgrade uses the platform's own record of where templates come from. The copy in the service repository can be edited by anyone with access, so it is not trusted.
+- Each service's shared pipeline is pinned to the commit of its template version, and moves with upgrades.
+- Every 15 minutes the platform reads which version each service's main branch uses. The catalog shows that, not what was requested.
+- Portal pages for templates, the creation wizard and upgrades.
 
 ## Still to do in G2
 
-- Template upgrades, adoption and compliance.
-- Pin the shared pipeline to a version. Generated services currently use `@main`.
-- Tag and publish version 1.0.0 of the templates.
+- Run the exit gate against real GitHub.
+- Compliance checks beyond the template version.
 - OpenTelemetry and trace IDs in the templates. They arrive with the tracing backend in G7, as a first real upgrade.
-- GitOps entries for new services arrive with deployments in G5.
+- GitOps entries for new services arrive with deployments in G5. The release controller currently expects images signed by the pipeline on `main`; it must then also accept the pinned commits.
 
 ## Connecting GitHub
 
-1. Create a free organization at <https://github.com/account/organizations/new>.
-2. In the organization's settings, open Developer settings, then GitHub Apps, and create an app. Turn the webhook off. Give it these repository permissions and nothing else:
-   - Administration: read and write
-   - Contents: read and write
-   - Workflows: read and write
-   - Actions: read
-3. Generate a private key, then install the app on the organization for all repositories.
-4. Add these to `.env`, which Git ignores. Write the key on one line with `\n` between its lines, inside double quotes.
+The organization is `Kubernetes-Internal-Dev-Platform`.
 
-   ```
-   IDP_GITHUB_OWNER=your-organization
-   IDP_GITHUB_APP_ID=123456
-   IDP_GITHUB_APP_PRIVATE_KEY="-----BEGIN RSA PRIVATE KEY-----\n...\n-----END RSA PRIVATE KEY-----\n"
-   ```
-5. Run `task control-up`.
+1. Run `python scripts/github_app.py Kubernetes-Internal-Dev-Platform` and open the address it prints.
+2. Continue to GitHub and create the App. Its key is written to `.env`, which Git ignores, and is not displayed.
+3. Install the App on the organization for **all repositories**, so that it can work on the ones it creates.
+4. Run `task control-up`, then `python tests/e2e/golden_path.py`.
+
+The App can create and administer repositories, write code, pipelines and pull requests, and read pipeline results. It cannot read organization members or secrets.

@@ -16,6 +16,7 @@ from app.core.pages import Cursor, Limit, Page, page
 from app.core.permissions import Permission
 from app.creations.models import Creation
 from app.teams.router import SLUG
+from app.upgrades.details import TemplateUse, UpgradeOut, add_template_details
 from app.workers.jobs import activate_application, enqueue
 
 router = APIRouter(tags=["catalog"])
@@ -60,6 +61,8 @@ class ServiceOut(ServiceIn):
     application_id: str
     repository_url: str | None = None
     creation_id: str | None = None
+    template: TemplateUse | None = None
+    upgrade: UpgradeOut | None = None
 
 
 class ApplicationDetail(ApplicationOut):
@@ -155,10 +158,10 @@ def get_application(
         .where(Service.application_id == app.id)
         .order_by(Service.slug)
     )
+    found = [_service_out(*row) for row in services]
+    add_template_details(session, found)
     response.headers["ETag"] = f'"{app.version}"'
-    return ApplicationDetail(
-        **_out(app).model_dump(), services=[_service_out(*row) for row in services]
-    )
+    return ApplicationDetail(**_out(app).model_dump(), services=found)
 
 
 @router.patch("/applications/{application_id}")

@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router";
 import { Empty, Field, Loaded, Problem, SLUG, Status, Table, Title } from "../components/ui";
-import { call, type Application, type Me, type Service } from "../lib/api";
+import { call, type Application, type Me, type Service, type Upgrade } from "../lib/api";
 import { can } from "../lib/session";
 import { useSubmit } from "../lib/useSubmit";
 import { teamName, useTeams } from "./Teams";
@@ -18,7 +18,7 @@ export function ApplicationDetails({ me }: { me: Me }) {
   const query = useQuery({
     queryKey: ["application", id],
     queryFn: () => call<Detail>(`/applications/${encodeURIComponent(id)}`),
-    refetchInterval: (q) => (q.state.data?.data.status === "registering" ? 2_000 : 30_000),
+    refetchInterval: (q) => (q.state.data?.data.status === "registering" || q.state.data?.data.services.some((s) => s.upgrade?.status === "running") ? 2_000 : 30_000),
   });
   return (
     <Loaded query={query}>
@@ -53,12 +53,13 @@ export function ApplicationDetails({ me }: { me: Me }) {
             </div>
             {adding && <ServiceForm app={app} close={() => setAdding(false)} />}
             {app.services.length ? (
-              <Table head={["Service", "Runtime", "Tier", "Repository"]}>
+              <Table head={["Service", "Runtime", "Tier", "Template", "Repository"]}>
                 {app.services.map((service) => (
                   <tr key={service.id}>
                     <td className="font-mono">{service.slug}</td>
                     <td>{RUNTIMES[service.runtime as keyof typeof RUNTIMES]}</td>
                     <td>{service.tier}</td>
+                    <td><TemplateCell appId={app.id} service={service} mayEdit={mayEdit} /></td>
                     <td className="space-x-4">
                       {service.repository_url && <a href={service.repository_url} className="link" aria-label={`Repository of ${service.slug}`}>Open</a>}
                       {service.creation_id && <Link to={`/creations/${service.creation_id}`} className="link" aria-label={`Creation progress of ${service.slug}`}>Progress</Link>}
@@ -74,6 +75,39 @@ export function ApplicationDetails({ me }: { me: Me }) {
         );
       }}
     </Loaded>
+  );
+}
+
+function TemplateCell({ appId, service, mayEdit }: { appId: string; service: Service; mayEdit: boolean }) {
+  const start = useSubmit<Upgrade>([["application", appId]]);
+  const { template, upgrade } = service;
+  if (!template) return "None";
+  const outdated = template.version !== template.newest_version;
+  const current = outdated && upgrade?.to_version === template.newest_version ? upgrade : null;
+  return (
+    <div className="space-y-1">
+      <div>{template.name} {template.version}</div>
+      {!outdated && <div className="text-muted text-sm">Up to date</div>}
+      {current?.status === "running" && <div role="status" className="text-warn">Preparing upgrade to {current.to_version}</div>}
+      {current?.status === "failed" && <div className="text-bad max-w-xs">{current.error}</div>}
+      {current?.status === "opened" && (
+        <div>
+          <a href={current.pull_request_url!} className="link">Review upgrade to {current.to_version}</a>
+          {current.conflicts.length > 0 && <div className="text-warn">Conflicts in {current.conflicts.join(", ")}</div>}
+        </div>
+      )}
+      {outdated && mayEdit && current?.status !== "running" && current?.status !== "opened" && (
+        <button
+          className="link"
+          disabled={start.isPending}
+          aria-label={`Upgrade ${service.slug} to ${template.newest_version}`}
+          onClick={() => start.mutate({ path: `/services/${service.id}/template-upgrade`, method: "POST", body: { template_version_id: template.newest_version_id } })}
+        >
+          Upgrade to {template.newest_version}
+        </button>
+      )}
+      <Problem error={start.error} />
+    </div>
   );
 }
 

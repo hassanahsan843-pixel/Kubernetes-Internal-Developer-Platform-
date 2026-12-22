@@ -8,6 +8,7 @@ uvx --from "copier==9.19.1" copier copy --quiet --defaults --vcs-ref HEAD \
   -d template="$1" -d service="$name" -d team=platform -d description='Says "hi": & more' . "$out/p"
 cd "$out/p"
 grep -q '^_commit:' .copier-answers.yml
+grep -qE 'service-ci.yml@[0-9a-f]{40}$' .github/workflows/ci.yml  # pinned with the template
 if grep -rnE '\{\{ |\{% ' . ; then echo "unrendered template text"; exit 1; fi
 # In a container, so the result does not depend on this machine's tools or policies.
 tar -c . | docker run --rm -i python:3.14-slim@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76 sh -euc '

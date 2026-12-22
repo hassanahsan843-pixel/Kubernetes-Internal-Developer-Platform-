@@ -50,14 +50,8 @@ class Availability(BaseModel):
     available: bool
 
 
-def _available() -> bool:
-    settings = get_settings()
-    key = settings.github_app_private_key.get_secret_value()
-    return bool(settings.github_owner and settings.github_app_id and key)
-
-
-def _require_available() -> None:
-    if not _available():
+def require_available() -> None:
+    if not get_settings().github_available:
         raise Problem(503, "github_not_configured", "Repository creation is not set up yet.")
 
 
@@ -91,7 +85,7 @@ def _out(row) -> CreationOut:
 
 @router.get("/creations/availability")
 def availability(_: Reader) -> Availability:
-    return Availability(available=_available())
+    return Availability(available=get_settings().github_available)
 
 
 @router.post("/applications/{application_id}/creations", status_code=202)
@@ -99,7 +93,7 @@ def start_creation(
     application_id: uuid.UUID, body: CreationIn, key: IdempotencyKey, session: DbSession,
     principal: Writer,
 ) -> CreationOut:  # fmt: skip
-    _require_available()
+    require_available()
 
     def start() -> CreationOut:
         app = session.get(Application, application_id)
@@ -111,7 +105,8 @@ def start_creation(
         runtime = session.get(Template, version.template_id).runtime
         # The unique identifier reserves the name.
         row = {"id": uuid.uuid7(), "application_id": app.id, "slug": body.slug,
-               "runtime": runtime, "tier": body.tier}  # fmt: skip
+               "runtime": runtime, "tier": body.tier,
+               "template_version_id": version.id}  # fmt: skip
         service_id = session.scalar(
             insert(Service).values(row)
             .on_conflict_do_nothing(index_elements=[Service.slug]).returning(Service.id)
@@ -140,7 +135,7 @@ def get_creation(creation_id: uuid.UUID, session: DbSession, principal: Reader) 
 
 @router.post("/creations/{creation_id}/retry", status_code=202)
 def retry_creation(creation_id: uuid.UUID, session: DbSession, principal: Writer) -> CreationOut:
-    _require_available()
+    require_available()
     row = _find(session, principal, Permission.CATALOG_WRITE, creation_id)
     creation = row[0]
     if creation.status != "failed":

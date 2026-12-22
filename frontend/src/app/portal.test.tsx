@@ -179,3 +179,20 @@ test("a failed creation shows the step, the reason and a retry", async () => {
   await user.click(await screen.findByRole("button", { name: "Try again" }));
   await screen.findByText("In progress");
 });
+
+test("an outdated service offers an upgrade, then links to its pull request", async () => {
+  const service = {
+    id: "s1", slug: "shop-api", runtime: "python", tier: 2, repository_url: null, creation_id: null, upgrade: null,
+    template: { name: "FastAPI service", version: "1.0.0", newest_version: "1.1.0", newest_version_id: "v2" },
+  };
+  replies["GET /applications/a1"] = { body: { ...APP, services: [service] }, etag: '"1"' };
+  replies["POST /services/s1/template-upgrade"] = { status: 202, body: {} };
+  const user = open("/applications/a1");
+  const button = await screen.findByRole("button", { name: "Upgrade shop-api to 1.1.0" });
+  const upgrade = { to_version: "1.1.0", status: "opened", error: null, pull_request_url: "https://github.com/x/pull/1", conflicts: ["app/main.py"] };
+  replies["GET /applications/a1"] = { body: { ...APP, services: [{ ...service, upgrade }] }, etag: '"1"' };
+  await user.click(button);
+  expect((await screen.findByRole("link", { name: "Review upgrade to 1.1.0" })).getAttribute("href")).toBe("https://github.com/x/pull/1");
+  expect(screen.getByText("Conflicts in app/main.py")).toBeTruthy();
+  expect(sent.find((request) => request.method === "POST")!.body).toEqual({ template_version_id: "v2" });
+});

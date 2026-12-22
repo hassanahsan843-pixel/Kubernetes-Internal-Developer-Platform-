@@ -6,14 +6,14 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 
+from app.applications.models import Service
 from app.audit.service import record
 from app.auth.access import Principal, Require
 from app.core.db import DbSession
 from app.core.errors import Problem, not_found
 from app.core.idempotency import IdempotencyKey, run_once
 from app.core.permissions import Permission
-from app.creations.models import Creation
-from app.templates.models import Template, TemplateVersion
+from app.templates.models import Template, TemplateVersion, version_order
 
 router = APIRouter(prefix="/templates", tags=["templates"])
 Reader = Annotated[Principal, Depends(Require(Permission.CATALOG_READ))]
@@ -40,10 +40,6 @@ class TemplateOut(BaseModel):
     versions: list[VersionOut]  # newest first
 
 
-def _order(version: TemplateVersion) -> tuple[int, ...]:
-    return tuple(map(int, version.version.split(".")))
-
-
 def _version_out(version: TemplateVersion, services: int = 0) -> VersionOut:
     return VersionOut(
         id=str(version.id), version=version.version, commit_sha=version.commit_sha,
@@ -53,11 +49,10 @@ def _version_out(version: TemplateVersion, services: int = 0) -> VersionOut:
 
 @router.get("")
 def list_templates(session: DbSession, _: Reader) -> list[TemplateOut]:
-    counted = select(Creation.template_version_id, func.count()).group_by(
-        Creation.template_version_id
-    )
+    current = Service.template_version_id
+    counted = select(current, func.count()).where(current.is_not(None)).group_by(current)
     used = dict(session.execute(counted).all())
-    versions = sorted(session.scalars(select(TemplateVersion)), key=_order, reverse=True)
+    versions = sorted(session.scalars(select(TemplateVersion)), key=version_order, reverse=True)
     return [
         TemplateOut(
             id=str(t.id), slug=t.slug, name=t.name, description=t.description, runtime=t.runtime,
