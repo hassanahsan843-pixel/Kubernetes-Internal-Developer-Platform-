@@ -1,9 +1,9 @@
 import uuid
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, Header, Response
+from fastapi import APIRouter, Depends, Header, Query, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 
 from app.applications.models import Application, Service
@@ -42,6 +42,10 @@ class ApplicationOut(BaseModel):
     owner_team_id: str
     status: str
     version: int
+
+
+class Dashboard(BaseModel):
+    applications: dict[str, int]
 
 
 class ServiceIn(BaseModel):
@@ -90,13 +94,25 @@ def _load(session, principal, permission, application_id, *, lock=False) -> Appl
 
 @router.get("/applications")
 def list_applications(
-    session: DbSession, principal: Reader, limit: Limit = 50, cursor: Cursor = None
-) -> Page[ApplicationOut]:
+    session: DbSession, principal: Reader, limit: Limit = 50, cursor: Cursor = None,
+    q: Annotated[str, Query(max_length=100)] = "",
+) -> Page[ApplicationOut]:  # fmt: skip
     query = _visible(principal, Permission.CATALOG_READ)
+    if q:
+        matches = [c.icontains(q, autoescape=True) for c in (Application.slug, Application.name)]
+        query = query.where(or_(*matches))
     if cursor:
         query = query.where(Application.id < cursor)
     rows = session.scalars(query.order_by(Application.id.desc()).limit(limit + 1))
     return page(list(rows), limit, _out)
+
+
+@router.get("/dashboard")
+def dashboard(session: DbSession, principal: Reader) -> Dashboard:
+    """Only what the platform really knows. Later generations add the other measures."""
+    visible = _visible(principal, Permission.CATALOG_READ).subquery()
+    counts = session.execute(select(visible.c.status, func.count()).group_by(visible.c.status))
+    return Dashboard(applications={status: count for status, count in counts})
 
 
 @router.post("/applications", status_code=202)

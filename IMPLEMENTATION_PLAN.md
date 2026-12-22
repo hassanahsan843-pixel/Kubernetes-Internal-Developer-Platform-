@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | M1 done, G1 in progress. Results: [G0](docs/engineering/g0-results.md), [M1](docs/engineering/m1-results.md) |
+| Status | M1 and G1 done, G2 in progress. Results: [G0](docs/engineering/g0-results.md), [M1](docs/engineering/m1-results.md), [G1](docs/engineering/g1-results.md) |
 | Baseline date | 2026-12-22 (tool versions and machine state were checked on this date) |
 | Working name | `idp`. The brief mentions `devtron.ai`; Devtron is an existing product in this same space, so choose your own name before publishing. |
 
@@ -360,7 +360,7 @@ Retries use exponential backoff with jitter and a cap. Exhausted jobs move to a 
 
 ### 7.5 Portal
 
-React and TypeScript in strict mode, TanStack Query for server state, React Router, Tailwind, and React Hook Form with Zod. Targets WCAG 2.2 AA with full keyboard use.
+React and TypeScript in strict mode, TanStack Query for server state, React Router, Tailwind, and native form validation backed by the API. Targets WCAG 2.2 AA with full keyboard use.
 
 | # | Page | Gen | # | Page | Gen |
 |---|---|---|---|---|---|

@@ -1,0 +1,33 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Code", ui-monospace, Consolas, monospace;
+  --color-page: light-dark(#f6f7f5, #14181a);
+  --color-surface: light-dark(#ffffff, #1c2225);
+  --color-line: light-dark(#d9ddd8, #333c40);
+  --color-control: light-dark(#7d8782, #7f8b90);
+  --color-ink: light-dark(#1b2421, #e6ebe8);
+  --color-muted: light-dark(#56615c, #a3aeaa);
+  --color-accent: light-dark(#0b5f56, #5fc7b8);
+  --color-on-accent: light-dark(#ffffff, #0d1f1c);
+  --color-good: light-dark(#1f6b35, #7fcf95);
+  --color-warn: light-dark(#8a5300, #e6b566);
+  --color-bad: light-dark(#a72a22, #f19a92);
+}
+
+@layer base {
+  :root { color-scheme: light dark; }
+  body { @apply bg-page text-ink text-[15px] leading-normal font-sans; }
+  :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+  h1 { @apply text-2xl font-semibold; }
+  h2 { @apply text-base font-semibold; }
+  button:not(:disabled) { cursor: pointer; }
+}
+
+@layer components {
+  .link { @apply text-accent underline underline-offset-2; }
+  .field { @apply w-full rounded border border-control bg-surface px-3 py-2; }
+  .button { @apply inline-flex min-h-10 items-center rounded border border-control px-4 disabled:opacity-55; }
+  .primary { @apply border-accent bg-accent text-on-accent font-medium; }
+}

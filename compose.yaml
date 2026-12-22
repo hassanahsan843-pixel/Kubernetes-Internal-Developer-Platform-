@@ -35,7 +35,7 @@ services:
       retries: 40
 
   keycloak:
-    image: quay.io/keycloak/keycloak:26.8.3
+    image: quay.io/keycloak/keycloak:26.8.3@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222
     command: [start-dev, --import-realm]
     mem_limit: 1g
     environment:
@@ -85,6 +85,23 @@ services:
     restart: unless-stopped
     stop_grace_period: 25s
     depends_on: {migrate: {condition: service_completed_successfully}}
+
+  portal:
+    build: {context: frontend}
+    image: idp-portal:dev
+    mem_limit: 64m
+    restart: unless-stopped
+    read_only: true
+    tmpfs: ["/tmp:uid=101"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ports: ["127.0.0.1:28173:8080"]
+    depends_on: {api: {condition: service_healthy}}
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:8080/"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
 
 volumes:
   postgres:

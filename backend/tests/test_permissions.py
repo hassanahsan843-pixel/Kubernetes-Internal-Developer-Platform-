@@ -67,7 +67,7 @@ def test_every_route_declares_a_permission():
 NOBODY = str(uuid.UUID(int=0))
 REQUESTS = {
     "catalog.read": [("GET", "/applications"), ("GET", f"/applications/{NOBODY}"),
-                     ("GET", "/teams")],
+                     ("GET", "/teams"), ("GET", f"/teams/{NOBODY}/members"), ("GET", "/dashboard")],
     "catalog.write": [("POST", "/applications"), ("PATCH", f"/applications/{NOBODY}"),
                       ("POST", f"/applications/{NOBODY}/services")],
     "audit.read": [("GET", "/audit-logs"), ("GET", "/audit-logs/verification")],
@@ -103,6 +103,9 @@ def test_other_teams_applications_look_missing(register, signed_in, make_team):
     assert outsider.post(f"{url}/services", json=service, headers=key()).status_code == 404
     listed = outsider.get("/api/v1/applications?limit=100").json()["items"]
     assert listed == []
+    assert outsider.get(f"/api/v1/teams/{mine.team}/members").status_code == 404
+    assert outsider.get("/api/v1/dashboard").json() == {"applications": {}}
+    assert mine.owner.http.get("/api/v1/dashboard").json()["applications"] == {"registering": 1}
     other = mine.body | {"slug": unique("app")}
     assert outsider.post("/api/v1/applications", json=other, headers=key()).status_code == 404
     # A platform engineer may read every team but edit only their own.

@@ -46,6 +46,16 @@ def begin() -> tuple[str, str]:
     return url, _fernet().encrypt(json.dumps(attempt).encode()).decode()
 
 
+def end_session_url() -> str:
+    """Where the browser goes to end the provider's own session after signing out here."""
+    settings = get_settings()
+    query = {
+        "client_id": settings.oidc_client_id,
+        "post_logout_redirect_uri": f"{settings.public_url}/login",
+    }
+    return f"{settings.oidc_issuer}/protocol/openid-connect/logout?{urlencode(query)}"
+
+
 def finish(code: str, state: str, cookie: str) -> dict:
     """Exchange the code and return the validated identity claims."""
     failed = Problem(400, "login_failed", "Sign-in failed or expired. Please try again.")

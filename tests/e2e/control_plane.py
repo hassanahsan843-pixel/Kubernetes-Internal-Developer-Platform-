@@ -9,6 +9,7 @@ import html
 import http.cookiejar
 import json
 import re
+import socket
 import statistics
 import sys
 import threading
@@ -20,7 +21,7 @@ import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-API = "http://localhost:28000/api/v1"
+API = "http://localhost:28173/api/v1"
 ROLES = {
     "developer": "developer",
     "platform": "platform_engineer",
@@ -28,6 +29,11 @@ ROLES = {
     "sre": "sre",
     "security": "security_engineer",
 }
+
+# Docker publishes the ports on 127.0.0.1 only. Windows tries IPv6 first and adds
+# about 2 s to every new connection, which says nothing about the API.
+_resolve = socket.getaddrinfo
+socket.getaddrinfo = lambda host, port, family=0, *rest: _resolve(host, port, socket.AF_INET, *rest)
 
 
 def password():
@@ -45,7 +51,9 @@ class Person:
         with self.opener.open(f"{API}/auth/login", timeout=30) as page:
             form = re.search(r'<form[^>]+action="([^"]+)"', page.read().decode())
         fields = urllib.parse.urlencode({"username": name, "password": password()}).encode()
-        with self.opener.open(html.unescape(form[1]), fields, timeout=30) as reply:
+        with self.opener.open(html.unescape(form[1]), fields, timeout=30):
+            pass  # ends on the portal's start page
+        with self.opener.open(f"{API}/me", timeout=30) as reply:
             self.me = json.load(reply)
 
     def call(self, method, path, body=None, **headers):
@@ -141,7 +149,7 @@ def main():
     status, chain = people["security"].call("GET", "/audit-logs/verification")
     check("the audit chain is intact", status == 200 and chain["valid"], chain)
     print(f"  {chain['entries']} entries")
-    check("signing out works", developer.call("POST", "/auth/logout")[0] == 204)
+    check("signing out works", developer.call("POST", "/auth/logout")[0] == 200)
     check("the session is gone", developer.call("GET", "/me")[0] == 401)
     print("PASS")
 

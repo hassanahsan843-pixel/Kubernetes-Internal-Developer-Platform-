@@ -64,6 +64,30 @@ tasks:
       - kind delete cluster --name {{.CLUSTER}} --kubeconfig "{{.KUBECONFIG_FILE}}"
 
   # Helm and Cosign run in containers because Windows Application Control can block them.
+  control-up:
+    desc: Start the portal, API, worker, Keycloak and database
+    cmds:
+      - python scripts/dev_env.py
+      - docker compose up -d --build --wait
+
+  control-down:
+    desc: Stop the control plane and keep its data
+    cmds: [docker compose down]
+
+  control-test:
+    desc: Test the backend and portal, each in its own containers
+    deps: [backend-test, portal-test]
+
+  backend-test:
+    internal: true
+    cmds:
+      - docker compose -f compose.test.yaml run --build --rm tests
+      - defer: docker compose -f compose.test.yaml down -v
+
+  portal-test:
+    internal: true
+    cmds: [docker build -q frontend]
+
   helm:
     desc: "Run Helm against the idp cluster, for example: task helm -- list -A"
     silent: true

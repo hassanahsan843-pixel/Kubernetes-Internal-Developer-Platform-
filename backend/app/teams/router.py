@@ -32,6 +32,12 @@ class TeamOut(TeamIn):
     id: str
 
 
+class MemberOut(BaseModel):
+    id: str
+    name: str
+    email: str
+
+
 def _out(team: Team) -> TeamOut:
     return TeamOut(id=str(team.id), slug=team.slug, name=team.name, cost_center=team.cost_center)
 
@@ -62,6 +68,17 @@ def create_team(body: TeamIn, key: IdempotencyKey, session: DbSession, actor: Ma
         return TeamOut(id=str(added), **body.model_dump())
 
     return run_once(session, actor.user.id, key, "team.create", body, TeamOut, create)
+
+
+@router.get("/{team_id}/members")
+def list_members(team_id: uuid.UUID, session: DbSession, principal: Reader) -> list[MemberOut]:
+    if not principal.can(Permission.CATALOG_READ, team_id) or not session.get(Team, team_id):
+        raise not_found("team")
+    rows = session.scalars(
+        select(User).join(TeamMember, TeamMember.user_id == User.id)
+        .where(TeamMember.team_id == team_id).order_by(User.name, User.id)
+    )  # fmt: skip
+    return [MemberOut(id=str(user.id), name=user.name, email=user.email) for user in rows]
 
 
 @router.put("/{team_id}/members/{user_id}", status_code=204)

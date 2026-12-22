@@ -66,6 +66,13 @@ def test_pages_cover_every_application_once(signed_in, make_team):
     assert len(seen) == len(set(seen)) == 5
 
 
+def test_search_matches_text_literally(register):
+    made = register()
+    find = lambda q: made.owner.http.get("/api/v1/applications", params={"q": q}).json()["items"]  # noqa: E731
+    assert [item["id"] for item in find("SHO")] == [made.app["id"]]
+    assert find("%") == find("_") == find("nothing") == []
+
+
 def test_errors_carry_a_correlation_id_and_hide_input(signed_in):
     client = signed_in("administrator").http
     sent = {"slug": "Not Valid", "name": "hunter2-secret" * 20}

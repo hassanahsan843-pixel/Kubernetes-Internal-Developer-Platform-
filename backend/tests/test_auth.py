@@ -65,6 +65,13 @@ def test_callback_rejects_a_wrong_state_and_a_forged_cookie():
             oidc.finish("code", state, value)
 
 
+def test_a_failed_sign_in_returns_to_the_portal():
+    client = TestClient(app, base_url="https://testserver", follow_redirects=False)
+    reply = client.get("/api/v1/auth/callback?state=x&code=y")
+    assert reply.status_code == 303
+    assert reply.headers["location"] == f"{get_settings().public_url}/login?error=login_failed"
+
+
 def _identity(**changes):
     name = unique("person")
     return {"sub": name, "email": f"{name}@idp.test", "email_verified": True} | changes
@@ -105,7 +112,7 @@ def test_expired_session_is_refused(signed_in, db):
 def test_logout_revokes_the_session_on_the_server(signed_in):
     person = signed_in("developer")
     token = person.http.cookies["idp_session"]
-    assert person.http.post("/api/v1/auth/logout").status_code == 204
+    assert person.http.post("/api/v1/auth/logout").status_code == 200
     replay = TestClient(app, base_url="https://testserver")
     replay.cookies.set("idp_session", token, domain="testserver.local", path="/api")
     assert replay.get("/api/v1/me").status_code == 401

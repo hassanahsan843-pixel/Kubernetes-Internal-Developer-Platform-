@@ -8,8 +8,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="IDP_")
 
     database_url: SecretStr  # postgresql://... for the restricted runtime role
-    public_url: str = "http://localhost:28000"
-    portal_url: str = "http://localhost:28000/api/v1/me"
+    public_url: str = "http://localhost:28173"  # the portal, which also forwards /api
     oidc_issuer: str = "http://localhost:28180/realms/idp"  # as browsers see it
     oidc_internal_url: str = "http://keycloak:8080/realms/idp"  # as this service reaches it
     oidc_client_id: str = "idp-portal"
