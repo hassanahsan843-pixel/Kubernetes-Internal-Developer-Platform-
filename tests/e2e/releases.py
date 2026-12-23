@@ -171,6 +171,46 @@ class Lane:
         return len(traffic.seen) > 5 and all(code == 200 for code in traffic.seen)
 
 
+def components():
+    """How often each part of the cluster itself has restarted."""
+    found = json.loads(kube("get", "pods", "-A", "-o", "json"))["items"]
+    own = ("argo-rollouts", "argocd", "envoy-gateway-system", "kube-system", "monitoring")
+    return {p["metadata"]["name"]: sum(c["restartCount"] for c in p["status"]
+                                       .get("containerStatuses", []))
+            for p in found if p["metadata"]["namespace"] in own}  # fmt: skip
+
+
+def calm():
+    """Wait until programs on this computer no longer wait for memory."""
+    until, said = time.monotonic() + 1800, False
+    while time.monotonic() < until:
+        text = run("docker", "exec", "idp-control-plane", "cat", "/proc/pressure/memory")
+        if float(text.split("avg60=")[1].split()[0]) < 8:
+            return
+        if not said:
+            print(f"{time.strftime('%H:%M:%S')} waiting: the computer is short of memory", flush=True)
+            said = True
+        time.sleep(10)
+    raise RuntimeError("the computer stayed short of memory for 30 minutes")
+
+
+def fairly(case):
+    """Run a case. If a part of the cluster itself restarted meanwhile, it proves nothing about
+    the platform, so it is announced, not counted, and done again."""
+    for attempt in range(4):
+        calm()
+        before = components()
+        result = case()
+        after = components()
+        broken = sorted(n for n, count in after.items() if count > before.get(n, count))
+        if not broken or attempt == 3:
+            return result
+        # The result is shown all the same, so nothing is hidden by repeating it.
+        print(f"{time.strftime('%H:%M:%S')} void {result[0]}: {broken} restarted meanwhile. "
+              f"It ended with passed={result[1]}: {result[2]}", flush=True)  # fmt: skip
+        calm()
+
+
 def prepare(lanes):
     """One good release everywhere, the same image moving from one place to the next."""
     images = set()
@@ -186,24 +226,27 @@ def faults(lanes, rounds):
     def work(lane, count):
         for _ in range(count):
             for name, (fault, causes) in FAULTS.items():
-                known, start = lane.place()["known_good"]["id"], time.monotonic()
-                with Traffic(lane.host) as traffic:
-                    done = lane.finish(lane.start(fault))
-                reason = (done["reason"] or "").lower()
-                checks = {
-                    "rolled back": done["state"] == "rolled_back",
-                    "cause named": any(cause in reason for cause in causes),
-                    "good version kept": lane.place()["known_good"]["id"] == known,
-                    "two commits": lane.commits(done["id"]) == 2,
-                    "answers afterwards": lane.answers(),
-                    # Some visitors meet the fault itself. None may be lost on the way.
-                    "no lost requests": not any(b[9:] in ("502", "503", "504")
-                                                for b in traffic.broken),
-                }  # fmt: skip
-                wrong = [check for check, passed in checks.items() if not passed]
-                note(f"{name}, {lane.strategy}", not wrong, f"{wrong or ''} "
-                     f"{done['state']} in {time.monotonic() - start:.0f} s, {traffic.failed()}. "
-                     f"{done['reason']}")  # fmt: skip
+                note(*fairly(lambda n=name, f=fault, c=causes: one(lane, n, f, c)))
+
+    def one(lane, name, fault, causes):
+        known, start = lane.place()["known_good"]["id"], time.monotonic()
+        with Traffic(lane.host) as traffic:
+            done = lane.finish(lane.start(fault))
+        reason = (done["reason"] or "").lower()
+        checks = {
+            "rolled back": done["state"] == "rolled_back",
+            "cause named": any(cause in reason for cause in causes),
+            "good version kept": lane.place()["known_good"]["id"] == known,
+            "two commits": lane.commits(done["id"]) == 2,
+            "answers afterwards": lane.answers(),
+            # Some visitors meet the fault itself. None may be lost on the way.
+            "no lost requests": not any(b[9:] in ("502", "503", "504")
+                                        for b in traffic.broken),
+        }  # fmt: skip
+        wrong = [check for check, passed in checks.items() if not passed]
+        return (f"{name}, {lane.strategy}", not wrong, f"{wrong or ''} "
+                f"{done['state']} in {time.monotonic() - start:.0f} s, {traffic.failed()}. "
+                f"{done['reason']}")  # fmt: skip
 
     with ThreadPoolExecutor(len(lanes)) as pool:
         for job in [pool.submit(work, *pair) for pair in zip(lanes, rounds, strict=True)]:
