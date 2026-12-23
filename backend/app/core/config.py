@@ -39,7 +39,7 @@ class Settings(BaseSettings):
     terraform_plans: str = "/var/lib/idp-terraform"
     gateway_url: str = "http://host.docker.internal:28080"  # where visitors' requests arrive
     # The charts at one exact commit. Changing it is a reviewed change to this file.
-    chart_commit: str = "95d37f67b143f26421b7782549ee00ce80595b31"
+    chart_commit: str = "abc7305683808c27c3b13c368b75ae808c716e15"
     template_source: str = (
         "https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-.git"
     )
