@@ -36,6 +36,7 @@ tasks:
     desc: Install Argo CD, Rollouts, the gateway and monitoring into the idp cluster
     cmds:
       - task: install-all
+      - kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" apply -f "{{.ROOT_DIR}}/infrastructure/bootstrap/dns.yaml"
       - kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" apply -f "{{.ROOT_DIR}}/infrastructure/bootstrap/gateway.yaml"
       - kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" apply -f "{{.ROOT_DIR}}/infrastructure/bootstrap/platform-reader.yaml"
       - python "{{.ROOT_DIR}}/scripts/registry_access.py"
