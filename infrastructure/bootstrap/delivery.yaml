@@ -1,0 +1,137 @@
+# Turns the files in the GitOps repository into running services.
+#
+# Each file holds settings for one service in one environment. It cannot name any other
+# kind of resource, another repository, or a namespace outside its own environment, so
+# write access to that repository is not control over the cluster.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata: {name: idp-dev, namespace: argocd}
+spec:
+  description: Services in dev
+  sourceRepos: [https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-.git]
+  destinations: [{server: "https://kubernetes.default.svc", namespace: "*-dev"}]
+  clusterResourceWhitelist: [{group: "", kind: Namespace}]
+  namespaceResourceWhitelist:
+    - {group: "", kind: ServiceAccount}
+    - {group: "", kind: Service}
+    - {group: "", kind: ResourceQuota}
+    - {group: "", kind: LimitRange}
+    - {group: "apps", kind: Deployment}
+    - {group: "argoproj.io", kind: Rollout}
+    - {group: "argoproj.io", kind: AnalysisTemplate}
+    - {group: "autoscaling", kind: HorizontalPodAutoscaler}
+    - {group: "policy", kind: PodDisruptionBudget}
+    - {group: "networking.k8s.io", kind: NetworkPolicy}
+    - {group: "gateway.networking.k8s.io", kind: HTTPRoute}
+    - {group: "monitoring.coreos.com", kind: PodMonitor}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata: {name: idp-staging, namespace: argocd}
+spec:
+  description: Services in staging
+  sourceRepos: [https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-.git]
+  destinations: [{server: "https://kubernetes.default.svc", namespace: "*-staging"}]
+  clusterResourceWhitelist: [{group: "", kind: Namespace}]
+  namespaceResourceWhitelist:
+    - {group: "", kind: ServiceAccount}
+    - {group: "", kind: Service}
+    - {group: "", kind: ResourceQuota}
+    - {group: "", kind: LimitRange}
+    - {group: "apps", kind: Deployment}
+    - {group: "argoproj.io", kind: Rollout}
+    - {group: "argoproj.io", kind: AnalysisTemplate}
+    - {group: "autoscaling", kind: HorizontalPodAutoscaler}
+    - {group: "policy", kind: PodDisruptionBudget}
+    - {group: "networking.k8s.io", kind: NetworkPolicy}
+    - {group: "gateway.networking.k8s.io", kind: HTTPRoute}
+    - {group: "monitoring.coreos.com", kind: PodMonitor}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata: {name: idp-production, namespace: argocd}
+spec:
+  description: Services in production
+  sourceRepos: [https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-.git]
+  destinations: [{server: "https://kubernetes.default.svc", namespace: "*-production"}]
+  clusterResourceWhitelist: [{group: "", kind: Namespace}]
+  namespaceResourceWhitelist:
+    - {group: "", kind: ServiceAccount}
+    - {group: "", kind: Service}
+    - {group: "", kind: ResourceQuota}
+    - {group: "", kind: LimitRange}
+    - {group: "apps", kind: Deployment}
+    - {group: "argoproj.io", kind: Rollout}
+    - {group: "argoproj.io", kind: AnalysisTemplate}
+    - {group: "autoscaling", kind: HorizontalPodAutoscaler}
+    - {group: "policy", kind: PodDisruptionBudget}
+    - {group: "networking.k8s.io", kind: NetworkPolicy}
+    - {group: "gateway.networking.k8s.io", kind: HTTPRoute}
+    - {group: "monitoring.coreos.com", kind: PodMonitor}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata: {name: services, namespace: argocd}
+spec:
+  goTemplate: true
+  goTemplateOptions: [missingkey=error]
+  generators:
+    - git:
+        repoURL: https://github.com/Kubernetes-Internal-Dev-Platform/idp-gitops.git
+        revision: main
+        requeueAfterSeconds: 15
+        files: [{path: "services/*/*.json"}]
+  # Removing a file never deletes a running service.
+  syncPolicy: {applicationsSync: create-update, preserveResourcesOnDeletion: true}
+  template:
+    metadata: {name: '{{.service}}-{{.environment}}'}
+    spec:
+      project: 'idp-{{.environment}}'
+      source:
+        repoURL: https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-.git
+        targetRevision: '{{.chart}}'
+        path: charts/idp-service
+        helm:
+          releaseName: '{{.service}}'
+          values: '{{toJson .values}}'
+      destination: {server: "https://kubernetes.default.svc", namespace: '{{.service}}-{{.environment}}'}
+      ignoreDifferences:
+        # The rollout controller owns the traffic weights while a release is in progress.
+        - group: gateway.networking.k8s.io
+          kind: HTTPRoute
+          jqPathExpressions: [".spec.rules[].backendRefs[].weight"]
+      syncPolicy:
+        automated: {selfHeal: true, prune: true}
+        retry: {limit: 3, backoff: {duration: 5s, factor: 2, maxDuration: 1m}}
+        syncOptions: [CreateNamespace=true, RespectIgnoreDifferences=true]
+        managedNamespaceMetadata:
+          labels: {pod-security.kubernetes.io/enforce: restricted}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata: {name: service-environments, namespace: argocd}
+spec:
+  goTemplate: true
+  goTemplateOptions: [missingkey=error]
+  generators:
+    - git:
+        repoURL: https://github.com/Kubernetes-Internal-Dev-Platform/idp-gitops.git
+        revision: main
+        requeueAfterSeconds: 15
+        files: [{path: "services/*/*.json"}]
+  # Removing a file never deletes a running service.
+  syncPolicy: {applicationsSync: create-update, preserveResourcesOnDeletion: true}
+  template:
+    metadata: {name: 'environment-{{.service}}-{{.environment}}'}
+    spec:
+      project: 'idp-{{.environment}}'
+      source:
+        repoURL: https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-.git
+        targetRevision: '{{.chart}}'
+        path: charts/idp-environment
+        helm:
+          values: '{{dict "service" .service "environment" .environment | toJson}}'
+      destination: {server: "https://kubernetes.default.svc", namespace: '{{.service}}-{{.environment}}'}
+      syncPolicy:
+        automated: {selfHeal: true, prune: true}
+        retry: {limit: 3, backoff: {duration: 5s, factor: 2, maxDuration: 1m}}

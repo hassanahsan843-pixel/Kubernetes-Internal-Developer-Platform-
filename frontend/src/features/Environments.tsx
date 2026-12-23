@@ -2,6 +2,7 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router";
 import { Empty, Loaded, Table, Title } from "../components/ui";
 import { get } from "../lib/api";
+import { Release } from "./Release";
 
 export type Environment = { slug: string; name: string; description: string; requires_approval: boolean };
 type State = "running" | "not_deployed" | "unknown";
@@ -101,6 +102,8 @@ export function ResourceExplorer() {
             <Health data={data} /> · <Link to={`/applications/${data.application_id}`} className="link">Application</Link> · namespace{" "}
             <span className="font-mono text-sm">{data.namespace}</span> · seen at {new Date(data.observed_at).toLocaleTimeString()}
           </p>
+          <Release service={id} environment={environment} />
+          <h2 className="mb-3">Running now</h2>
           {data.state === "unknown" ? (
             <p role="status" className="border-warn text-warn max-w-prose border-l-4 py-1 pl-3">
               The cluster could not be reached, so the state of this service is not known. The service itself may be working normally.

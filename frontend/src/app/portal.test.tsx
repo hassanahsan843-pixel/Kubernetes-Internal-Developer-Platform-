@@ -250,3 +250,75 @@ test("an unreachable cluster is shown as unknown, never as broken", async () => 
   expect(screen.getByText(/may be working normally/)).toBeTruthy();
   expect(screen.queryByText("Not deployed")).toBeNull();
 });
+
+const SUMMARY = {
+  id: "d1", service_id: "s1", service: "shop-api", application_id: "a1", environment: "production", state: "awaiting_approval", strategy: "canary",
+  commit_sha: "a".repeat(40), requested_by: "dev@idp.test", created_at: "2026-01-01T00:00:00Z", finished_at: null, reason: null, is_rollback: false, known_good: false,
+};
+const DEPLOYMENT = {
+  ...SUMMARY, image: "ghcr.io/x", note: "", override_reason: null, observation: null, git_commit: null, rollback_git_commit: null, config_version: 2, url: null,
+  gates: [], events: [], approval: { id: "p1", decision: null, decided_by: null, comment: "", decided_at: null }, actions: ["decide"], next_environment: null,
+};
+
+test("an approver decides with a comment", async () => {
+  replies["GET /deployments/d1"] = { body: DEPLOYMENT };
+  replies["POST /approvals/p1/decision"] = { body: { ...SUMMARY, state: "committing" } };
+  const user = open("/deployments/d1");
+  await user.type(await screen.findByLabelText("Comment"), "checked");
+  await user.click(screen.getByRole("button", { name: "Reject" }));
+  await waitFor(() => expect(sent.find((r) => r.method === "POST")?.body).toEqual({ decision: "rejected", comment: "checked" }));
+});
+
+test("only actions the platform allows are offered", async () => {
+  replies["GET /deployments/d1"] = { body: { ...DEPLOYMENT, actions: [] } };
+  open("/deployments/d1");
+  await screen.findByText("Waiting for approval");
+  for (const name of ["Approve", "Roll back", "Cancel request"]) expect(screen.queryByRole("button", { name })).toBeNull();
+});
+
+test("missing measurements are never shown as passed", async () => {
+  const gate = { stage: "Final check", name: "error rate", result: "unknown", value: null, limit: 0.01 };
+  replies["GET /deployments/d1"] = { body: { ...DEPLOYMENT, state: "verifying", actions: [], gates: [gate] } };
+  open("/deployments/d1");
+  expect(await screen.findByText("No data")).toBeTruthy();
+  expect(screen.queryByText("Passed")).toBeNull();
+});
+
+const PLACE = {
+  service: "shop-api", can_deploy: true, halted_reason: null, active: null, known_good: null, drift: [], warning: null,
+  builds: [{ id: "b1", commit_sha: "b".repeat(40), title: "New prices", verified_at: null }],
+};
+const CONFIG = {
+  version: 0, values: { replicas: 3 }, note: "", created_by: null, created_at: null,
+  effective: { strategy: "canary", replicas: 3, autoscaling: { enabled: false, min: 2, max: 4, cpu_percent: 70 }, memory_mb: 192, check: { path: "/", expect: null }, env: {} },
+};
+function openPlace(place: object = {}) {
+  replies["GET /services/s1/environments/dev/resources"] = { body: { ...RESOURCES, state: "not_deployed", workload: null } };
+  replies["GET /services/s1/environments/dev/deployment"] = { body: { ...PLACE, ...place } };
+  replies["GET /services/s1/environments/dev/config"] = { body: { can_edit: true, current: CONFIG, history: [] } };
+  return open("/services/s1/environments/dev");
+}
+
+test("a version that failed before asks for a reason", async () => {
+  const user = openPlace();
+  replies["POST /deployments"] = problem(409, "not_deployable", "This image failed here with the same settings.");
+  await user.click(await screen.findByRole("button", { name: "Deploy to dev" }));
+  await user.type(await screen.findByLabelText("Reason to try a failed version again"), "database was down");
+  await user.click(screen.getByRole("button", { name: "Deploy to dev" }));
+  await waitFor(() => expect(sent.filter((r) => r.method === "POST").at(-1)?.body).toMatchObject({ artifact_id: "b1", override_reason: "database was down" }));
+});
+
+test("a stopped environment offers no deployment", async () => {
+  openPlace({ halted_reason: "The rollback did not recover the service" });
+  await screen.findByText("Deployments are stopped here.");
+  expect(screen.queryByRole("button", { name: "Deploy to dev" })).toBeNull();
+});
+
+test("settings keep what the form does not show and parse variables", async () => {
+  const user = openPlace();
+  await user.click(await screen.findByRole("button", { name: "Change settings" }));
+  await user.type(screen.getByLabelText("Variables"), "URL=http://x?a=b");
+  replies["POST /services/s1/environments/dev/config"] = { status: 201, body: CONFIG };
+  await user.click(screen.getByRole("button", { name: "Save settings" }));
+  await waitFor(() => expect(sent.find((r) => r.method === "POST")?.body).toMatchObject({ values: { replicas: 3, env: { URL: "http://x?a=b" }, check: { path: "/", expect: null } } }));
+});

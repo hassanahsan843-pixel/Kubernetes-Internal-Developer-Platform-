@@ -18,7 +18,7 @@ async def main() -> None:
 async def _run(app: procrastinate.App, settings: Settings) -> None:
     async with app.open_async():
         await app.run_worker_async(
-            concurrency=4,
+            concurrency=12,  # most jobs wait for something outside
             fetch_job_polling_interval=2,
             update_heartbeat_interval=settings.worker_heartbeat_seconds,
             stalled_worker_timeout=settings.worker_stalled_seconds,

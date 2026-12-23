@@ -20,6 +20,8 @@ from app.core.db import get_engine
 from app.core.idempotency import StoredResponse
 from app.creations.github import GitHubError
 from app.creations.service import advance, fail
+from app.deployments import drift
+from app.deployments import service as deployments
 from app.pipelines import service as pipelines
 from app.pipelines.evidence import Unavailable
 from app.pipelines.models import PipelineRun, WebhookDelivery
@@ -42,13 +44,16 @@ def enqueue(session: Session, task, *, delay_seconds: int = 0, **arguments) -> i
     return task.configure(**options).defer(**arguments)
 
 
-def enqueue_once(session: Session, task, name: str, **arguments) -> None:
+def enqueue_once(session: Session, task, name: str, *, delay_seconds: int = 0, **arguments) -> None:
     """Add a job unless the same one is already waiting."""
+    later = {"schedule_in": {"seconds": delay_seconds}} if delay_seconds else {}
     try:
         with session.begin_nested():
             connection = session.connection().connection.driver_connection
             lock = f"{name}:running"
-            task.configure(connection=connection, queueing_lock=name, lock=lock).defer(**arguments)
+            task.configure(connection=connection, queueing_lock=name, lock=lock, **later).defer(
+                **arguments
+            )
     except procrastinate.exceptions.AlreadyEnqueued:
         pass
 
@@ -142,6 +147,41 @@ def poll_pipelines(timestamp: int) -> None:
         everything = timestamp % 120 < 30
         for service in session.scalars(pipelines.tracked(active_only=not everything)):
             enqueue_once(session, sync_pipelines, f"sync:{service.id}", service_id=str(service.id))
+
+
+def enqueue_deployment(session: Session, deployment_id: uuid.UUID, delay_seconds: int = 0) -> None:
+    enqueue_once(session, advance_deployment, f"deployment:{deployment_id}",
+                 delay_seconds=delay_seconds, deployment_id=str(deployment_id))  # fmt: skip
+
+
+@jobs.task(name="deployment.advance")
+def advance_deployment(deployment_id: str) -> None:
+    deployment = uuid.UUID(deployment_id)
+    try:
+        delay = deployments.advance(deployment)
+    except Exception:
+        # Stopping would leave a release half done with nobody watching it.
+        log.exception("deployment step failed")
+        delay = deployments.LATER
+    if delay is not None:
+        with Session(get_engine()) as session, session.begin():
+            enqueue_deployment(session, deployment, delay)
+
+
+@jobs.periodic(cron="* * * * * */15")
+@jobs.task(name="deployments.poll", queueing_lock="deployments")
+def poll_deployments(timestamp: int) -> None:
+    """Pick up any deployment whose next step was lost."""
+    with Session(get_engine()) as session, session.begin():
+        for deployment in deployments.unfinished(session):
+            enqueue_deployment(session, deployment)
+
+
+@jobs.periodic(cron="* * * * * */30")
+@jobs.task(name="drift.scan", queueing_lock="drift")
+def scan_drift(timestamp: int) -> None:
+    if get_settings().cluster_url:
+        drift.scan()
 
 
 @jobs.periodic(cron="17 3 * * *")

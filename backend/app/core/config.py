@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     cluster_name: str = "localhost"  # the name in the cluster's certificate
     cluster_ca: str = ""  # base64
     cluster_token: SecretStr = SecretStr("")
+    gateway_url: str = "http://host.docker.internal:28080"  # where visitors' requests arrive
+    # The charts at one exact commit. Changing it is a reviewed change to this file.
+    chart_commit: str = "d09f795e9af909baafc120644736e299daa49ce0"
     template_source: str = (
         "https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-.git"
     )

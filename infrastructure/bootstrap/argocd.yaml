@@ -1,6 +1,5 @@
-# M1 needs only the core of Argo CD.
 dex: {enabled: false}
 notifications: {enabled: false}
-applicationSet: {replicas: 0}
+applicationSet: {replicas: 1, resources: {requests: {cpu: 20m, memory: 64Mi}, limits: {memory: 192Mi}}}
 configs:
   cm: {timeout.reconciliation: 15s, timeout.reconciliation.jitter: 0s}

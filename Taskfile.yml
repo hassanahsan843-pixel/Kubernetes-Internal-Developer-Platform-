@@ -38,6 +38,8 @@ tasks:
       - task: install-all
       - kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" apply -f "{{.ROOT_DIR}}/infrastructure/bootstrap/gateway.yaml"
       - kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" apply -f "{{.ROOT_DIR}}/infrastructure/bootstrap/platform-reader.yaml"
+      - python "{{.ROOT_DIR}}/scripts/registry_access.py"
+      - kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" apply -f "{{.ROOT_DIR}}/infrastructure/bootstrap/delivery.yaml"
       - kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" apply -f "{{.ROOT_DIR}}/infrastructure/bootstrap/root-app.yaml"
       - kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" -n monitoring create configmap dashboard-services --from-file="{{.ROOT_DIR}}/observability/dashboards" --dry-run=client -o yaml | kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" apply -f -
       - kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" -n monitoring label configmap dashboard-services grafana_dashboard=1 --overwrite
