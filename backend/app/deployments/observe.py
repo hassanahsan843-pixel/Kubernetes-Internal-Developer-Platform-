@@ -8,6 +8,7 @@ import json
 import threading
 import time
 from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 import httpx
@@ -17,6 +18,7 @@ from app.environments.cluster import Cluster, Unreachable
 
 PROMETHEUS = "/api/v1/namespaces/monitoring/services/prometheus-operated:9090/proxy/api/v1/query"
 MIN_REQUESTS = 20
+CONTROLLER_GRACE = 15  # it should act first, because it also names the cause
 CLIENTS, REQUESTS_SECONDS, SCRAPE_SECONDS = 4, 30, 7
 
 
@@ -89,11 +91,33 @@ def _rollout(item: dict) -> Seen:
     current = status.get("currentPodHash")
     if phase == "Healthy" and current and status.get("stableRS") == current:
         return Seen("healthy", "All traffic is on this version")
+    if _overdue(item):
+        return Seen("failed", "The new pods did not become ready in time")
     weights = (status.get("canary") or {}).get("weights") or {}
     share = (weights.get("canary") or {}).get("weight")
     if share is not None:
         return Seen("progressing", f"{share}% of traffic is on the new version")
     return Seen("progressing", message or "Starting the new version")
+
+
+def _overdue(item: dict) -> bool:
+    """Whether a rollout passed its deadline and its controller did nothing about it.
+
+    Argo Rollouts 1.11 stops enforcing the deadline while an earlier, stopped release still
+    carries a scale-down mark, and those marks stay for good.
+    """
+    spec, status = item["spec"], item["status"]
+    steps = (spec.get("strategy", {}).get("canary") or {}).get("steps") or []
+    index = status.get("currentStepIndex") or 0
+    if status.get("pauseConditions") or (index < len(steps) and "setWeight" not in steps[index]):
+        return False  # waiting is part of these steps
+    if status.get("availableReplicas", 0) >= status.get("replicas", 0):
+        return False
+    for condition in status.get("conditions") or []:
+        if condition["type"] == "Progressing":
+            limit = timedelta(seconds=spec.get("progressDeadlineSeconds", 600) + CONTROLLER_GRACE)
+            return datetime.fromisoformat(condition["lastUpdateTime"]) + limit < datetime.now(UTC)
+    return False
 
 
 def _deployment(item: dict) -> Seen:

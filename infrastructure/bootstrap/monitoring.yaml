@@ -21,6 +21,10 @@ grafana:
     auth.anonymous: {enabled: true, org_role: Viewer}
     auth: {disable_login_form: true}
     # Start without downloading optional plugins, which slowed startup until it was killed.
-    plugins: {preinstall_disabled: true}
+    # Every data source below runs as its own process. Together they exceeded the memory limit
+    # and kept restarting Grafana. Prometheus, Loki and Tempo stay.
+    plugins:
+      preinstall_disabled: true
+      disable_plugins: cloudwatch,elasticsearch,grafana-azure-monitor-datasource,grafana-postgresql-datasource,grafana-pyroscope-datasource,influxdb,jaeger,mssql,mysql,opentsdb,stackdriver,zipkin
     analytics: {check_for_updates: false, check_for_plugin_updates: false, reporting_enabled: false}
   resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 384Mi}}

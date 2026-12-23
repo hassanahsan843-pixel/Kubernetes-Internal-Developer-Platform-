@@ -601,6 +601,28 @@ def test_rollout_states(monkeypatch, status, phase):
 
 
 @pytest.mark.parametrize(
+    ("seconds", "step", "available", "phase"),
+    [(60, 0, 1, "failed"),  # nobody enforced the deadline, so the platform does
+     (40, 0, 1, "progressing"),  # the controller may still act
+     (60, 2, 1, "progressing"),  # checks are allowed to take their time
+     (60, 0, 2, "progressing")],  # nothing is missing
+)  # fmt: skip
+def test_an_ignored_deadline_is_enforced(seconds, step, available, phase):
+    since = (datetime.now(UTC) - timedelta(seconds=seconds)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    steps = [{"setWeight": 50}, {"pause": {}}, {"analysis": {}}]
+    item = {
+        "metadata": {"generation": 2},
+        "spec": {"progressDeadlineSeconds": 30, "strategy": {"canary": {"steps": steps}}},
+        "status": {
+            "observedGeneration": "2", "phase": "Progressing", "currentStepIndex": step,
+            "replicas": 2, "availableReplicas": available,
+            "conditions": [{"type": "Progressing", "status": "True", "lastUpdateTime": since}],
+        },
+    }  # fmt: skip
+    assert observe._rollout(item).phase == phase
+
+
+@pytest.mark.parametrize(
     ("status", "phase"),
     [({"updatedReplicas": 2, "availableReplicas": 2, "replicas": 2}, "healthy"),
      ({"updatedReplicas": 2, "availableReplicas": 2, "replicas": 3}, "progressing"),
