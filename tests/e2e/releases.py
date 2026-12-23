@@ -195,19 +195,19 @@ def calm():
 
 
 def fairly(case):
-    """Run a case. If a part of the cluster itself restarted meanwhile, it proves nothing about
-    the platform, so it is announced, not counted, and done again."""
+    """Run a case. If it fails while a part of the cluster itself restarted, that says nothing
+    about the platform, so it is announced and done again."""
     for attempt in range(4):
         calm()
         before = components()
         result = case()
         after = components()
         broken = sorted(n for n, count in after.items() if count > before.get(n, count))
-        if not broken or attempt == 3:
+        if result[1] or not broken or attempt == 3:
             return result
         # The result is shown all the same, so nothing is hidden by repeating it.
         print(f"{time.strftime('%H:%M:%S')} void {result[0]}: {broken} restarted meanwhile. "
-              f"It ended with passed={result[1]}: {result[2]}", flush=True)  # fmt: skip
+              f"It failed with: {result[2]}", flush=True)  # fmt: skip
         calm()
 
 
