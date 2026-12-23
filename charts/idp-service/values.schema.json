@@ -1,40 +1,211 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
-  "required": ["image", "resources"],
-  "if": {"properties": {"workload": {"const": "web"}}},
-  "then": {"properties": {"hostname": {"minLength": 1}}},
+  "required": [
+    "image",
+    "resources"
+  ],
   "properties": {
-    "image": {"type": "string", "pattern": "^ghcr\\.io/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$"},
-    "hostname": {"type": "string", "pattern": "^[a-z0-9.-]*$"},
-    "workload": {"enum": ["web", "worker"]},
+    "image": {
+      "type": "string",
+      "pattern": "^ghcr\\.io/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$"
+    },
+    "hostname": {
+      "type": "string",
+      "pattern": "^[a-z0-9.-]*$"
+    },
+    "workload": {
+      "enum": [
+        "web",
+        "worker"
+      ]
+    },
     "autoscaling": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "enabled": {"type": "boolean"},
-        "min": {"type": "integer", "minimum": 2, "maximum": 10},
-        "max": {"type": "integer", "minimum": 2, "maximum": 10},
-        "cpuPercent": {"type": "integer", "minimum": 20, "maximum": 90},
-        "scaleDownSeconds": {"type": "integer", "minimum": 0, "maximum": 3600}
+        "enabled": {
+          "type": "boolean"
+        },
+        "min": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 10
+        },
+        "max": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 10
+        },
+        "cpuPercent": {
+          "type": "integer",
+          "minimum": 20,
+          "maximum": 90
+        },
+        "scaleDownSeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3600
+        }
       }
     },
-    "replicas": {"type": "integer", "minimum": 1, "maximum": 10},
+    "replicas": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 10
+    },
     "resources": {
       "type": "object",
-      "required": ["requests", "limits"],
+      "required": [
+        "requests",
+        "limits"
+      ],
       "properties": {
         "requests": {
           "type": "object",
-          "required": ["cpu", "memory"],
-          "properties": {"cpu": {"type": ["string", "number"], "pattern": "^[0-9.]+(m|Ki|Mi|Gi)?$"}, "memory": {"type": ["string", "number"], "pattern": "^[0-9.]+(m|Ki|Mi|Gi)?$"}}
+          "required": [
+            "cpu",
+            "memory"
+          ],
+          "properties": {
+            "cpu": {
+              "type": [
+                "string",
+                "number"
+              ],
+              "pattern": "^[0-9.]+(m|Ki|Mi|Gi)?$"
+            },
+            "memory": {
+              "type": [
+                "string",
+                "number"
+              ],
+              "pattern": "^[0-9.]+(m|Ki|Mi|Gi)?$"
+            }
+          }
         },
         "limits": {
           "type": "object",
-          "required": ["memory"],
-          "properties": {"cpu": {"type": ["string", "number"], "pattern": "^[0-9.]+(m|Ki|Mi|Gi)?$"}, "memory": {"type": ["string", "number"], "pattern": "^[0-9.]+(m|Ki|Mi|Gi)?$"}}
+          "required": [
+            "memory"
+          ],
+          "properties": {
+            "cpu": {
+              "type": [
+                "string",
+                "number"
+              ],
+              "pattern": "^[0-9.]+(m|Ki|Mi|Gi)?$"
+            },
+            "memory": {
+              "type": [
+                "string",
+                "number"
+              ],
+              "pattern": "^[0-9.]+(m|Ki|Mi|Gi)?$"
+            }
+          }
+        }
+      }
+    },
+    "strategy": {
+      "enum": [
+        "",
+        "canary",
+        "bluegreen",
+        "rolling",
+        "recreate"
+      ]
+    },
+    "release": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]{0,63}$"
+    },
+    "deadlineSeconds": {
+      "type": "integer",
+      "minimum": 30,
+      "maximum": 600
+    },
+    "env": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[A-Z][A-Z0-9_]*$"
+      },
+      "additionalProperties": {
+        "type": [
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "canary": {
+      "type": "object",
+      "properties": {
+        "steps": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 5,
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 99
+          }
+        },
+        "settleSeconds": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 600
+        }
+      }
+    },
+    "check": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "pattern": "^/[A-Za-z0-9._~/-]*$"
+        },
+        "expect": {
+          "type": [
+            "string",
+            "integer"
+          ],
+          "pattern": "^([1-5][0-9][0-9])?$"
         }
       }
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "workload": {
+            "const": "worker"
+          }
+        },
+        "required": [
+          "workload"
+        ]
+      },
+      "then": {
+        "properties": {
+          "strategy": {
+            "enum": [
+              "",
+              "rolling",
+              "recreate"
+            ]
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "hostname": {
+            "minLength": 1
+          }
+        }
+      }
+    }
+  ]
 }

@@ -1,5 +1,6 @@
 {{- if eq .Values.workload "web" }}
-{{- range list "stable" "canary" }}
+{{- $rollout := eq (include "idp-service.kind" .) "Rollout" }}
+{{- range ternary (list "stable" "canary") (list "stable") $rollout }}
 ---
 apiVersion: v1
 kind: Service
@@ -23,7 +24,9 @@ spec:
     - matches: [{path: {type: PathPrefix, value: /}}]
       backendRefs:
         - {group: "", kind: Service, name: {{ .Release.Name }}-stable, port: 80, weight: 100}
+        {{- if $rollout }}
         - {group: "", kind: Service, name: {{ .Release.Name }}-canary, port: 80, weight: 0}
+        {{- end }}
 {{- end }}
 ---
 apiVersion: monitoring.coreos.com/v1
@@ -33,5 +36,5 @@ metadata:
 spec:
   selector: {matchLabels: {app: {{ .Release.Name }}}}
   # Lets the gate tell the new version from the stable one.
-  podTargetLabels: [app, rollouts-pod-template-hash]
+  podTargetLabels: [app, rollouts-pod-template-hash, idp/release]
   podMetricsEndpoints: [{port: http, path: /metrics, interval: 5s}]

@@ -1,4 +1,4 @@
-{{- if eq .Values.workload "web" }}
+{{- if eq (include "idp-service.kind" .) "Rollout" }}
 apiVersion: argoproj.io/v1alpha1
 kind: Rollout
 metadata:
@@ -9,12 +9,20 @@ spec:
   replicas: {{ .Values.replicas }}
   {{- end }}
   revisionHistoryLimit: 3
-  progressDeadlineSeconds: 120
+  {{- if eq (include "idp-service.strategy" .) "bluegreen" }}
+  # Here the time for the checks counts too, so a healthy release needs room for them.
+  progressDeadlineSeconds: {{ add .Values.deadlineSeconds 120 }}
+  {{- else }}
+  progressDeadlineSeconds: {{ .Values.deadlineSeconds }}
+  {{- end }}
   progressDeadlineAbort: true
   selector: {matchLabels: {app: {{ .Release.Name }}}}
   template:
     {{- include "idp-service.pod" . | nindent 4 }}
+  # Returning to one of the last releases skips the steps: it was already proven here.
+  rollbackWindow: {revisions: 3}
   strategy:
+    {{- if eq (include "idp-service.strategy" .) "canary" }}
     canary:
       stableService: {{ .Release.Name }}-stable
       canaryService: {{ .Release.Name }}-canary
@@ -25,10 +33,18 @@ spec:
         {{- range .Values.canary.steps }}
         - setWeight: {{ . }}
         - pause: {duration: {{ $.Values.canary.settleSeconds }}s}
-        - analysis:
-            templates: [{templateName: {{ $.Release.Name }}-gate}]
-            args: [{name: hash, valueFrom: {podTemplateHashValue: Latest}}]
+        - analysis: {{- include "idp-service.analysis" (list $ "canary") | nindent 12 }}
         {{- end }}
+    {{- else }}
+    # Every new pod is checked before it gets traffic, and again after the switch.
+    blueGreen:
+      activeService: {{ .Release.Name }}-stable
+      previewService: {{ .Release.Name }}-canary
+      autoPromotionEnabled: true
+      scaleDownDelaySeconds: 30
+      prePromotionAnalysis: {{- include "idp-service.analysis" (list . "canary") | nindent 8 }}
+      postPromotionAnalysis: {{- include "idp-service.analysis" (list . "stable") | nindent 8 }}
+    {{- end }}
 {{- else }}
 apiVersion: apps/v1
 kind: Deployment
@@ -40,8 +56,12 @@ spec:
   replicas: {{ .Values.replicas }}
   {{- end }}
   revisionHistoryLimit: 3
-  progressDeadlineSeconds: 120
+  progressDeadlineSeconds: {{ .Values.deadlineSeconds }}
+  {{- if eq (include "idp-service.strategy" .) "recreate" }}
+  strategy: {type: Recreate}
+  {{- else }}
   strategy: {type: RollingUpdate, rollingUpdate: {maxUnavailable: 0, maxSurge: 1}}
+  {{- end }}
   selector: {matchLabels: {app: {{ .Release.Name }}}}
   template:
     {{- include "idp-service.pod" . | nindent 4 }}

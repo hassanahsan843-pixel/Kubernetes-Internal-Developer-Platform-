@@ -1,36 +1,116 @@
-{{- if eq .Values.workload "web" }}
-{{- $sel := printf "namespace=%q,app=%q,rollouts_pod_template_hash=\"{{args.hash}}\"" .Release.Namespace .Release.Name }}
+{{- define "idp-service.analysis" -}}
+{{- $root := index . 0 -}}
+templates: [{templateName: {{ $root.Release.Name }}-gate}]
+args:
+  - {name: hash, valueFrom: {podTemplateHashValue: Latest}}
+  - {name: stable, valueFrom: {podTemplateHashValue: Stable}}
+  - {name: service, value: {{ $root.Release.Name }}-{{ index . 1 }}}
+{{- end }}
+{{- if eq (include "idp-service.kind" .) "Rollout" }}
+{{- $app := printf "namespace=%q,app=%q" .Release.Namespace .Release.Name }}
+{{- $new := printf "%s,rollouts_pod_template_hash=\"{{args.hash}}\"" $app }}
+{{- $old := printf "%s,rollouts_pod_template_hash=\"{{args.stable}}\"" $app }}
+{{- $enough := printf "and on() (sum(increase(http_requests_total{%s}[30s])) >= %v)" $new .Values.gate.minRequests }}
 # Each query returns nothing until the new version has served enough requests.
 # An empty result is inconclusive: it neither passes nor fails, so the rollout pauses.
+# While Prometheus cannot be reached the rollout holds where it is. The platform
+# decides when that has taken too long.
 apiVersion: argoproj.io/v1alpha1
 kind: AnalysisTemplate
 metadata:
   name: {{ .Release.Name }}-gate
   annotations: {argocd.argoproj.io/sync-wave: "-1"}
 spec:
-  args: [{name: hash}]
+  args: [{name: hash}, {name: stable}, {name: service}]
   metrics:
+    # Real requests to the new version. They also give the other checks something to
+    # measure when a service has no visitors.
+    - name: business-check
+      provider:
+        job:
+          spec:
+            backoffLimit: 0
+            activeDeadlineSeconds: 120
+            ttlSecondsAfterFinished: 600
+            template:
+              metadata: {labels: {idp/check: {{ .Release.Name }}}}
+              spec:
+                restartPolicy: Never
+                automountServiceAccountToken: false
+                securityContext: {runAsNonRoot: true, runAsUser: 100, seccompProfile: {type: RuntimeDefault}}
+                containers:
+                  - name: check
+                    image: docker.io/curlimages/curl:8.17.0@sha256:935d9100e9ba842cdb060de42472c7ca90cfe9a7c96e4dacb55e79e560b3ff40
+                    securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+                    resources: {requests: {cpu: 20m, memory: 32Mi}, limits: {memory: 64Mi}}
+                    env:
+                      - {name: URL, value: "http://{{ "{{args.service}}" }}{{ .Values.check.path }}"}
+                      - {name: EXPECT, value: {{ .Values.check.expect | default "" | quote }}}
+                    command:
+                      - sh
+                      - -c
+                      - |
+                        # Four clients. Each fails if more than 1 in 20 of its answers is wrong.
+                        client() {
+                          good=0; bad=0; end=$(($(date +%s) + 45))
+                          while [ "$(date +%s)" -lt "$end" ]; do
+                            code=$(curl -s -o /dev/null -m 5 -w '%{http_code}' "$URL")
+                            case "$code" in
+                              "$EXPECT") good=$((good + 1)) ;;
+                              [1234]??) [ -z "$EXPECT" ] && good=$((good + 1)) || bad=$((bad + 1)) ;;
+                              *) bad=$((bad + 1)) ;;
+                            esac
+                            sleep 0.5
+                          done
+                          echo "$good good, $bad bad, last answer $code"
+                          [ "$good" -gt 0 ] && [ $((bad * 20)) -le $((good + bad)) ]
+                        }
+                        client & a=$!; client & b=$!; client & c=$!; client & d=$!
+                        wait $a && wait $b && wait $c && wait $d
+    {{- $timing := "count: 3\n      interval: 5s\n      initialDelay: 32s\n      consecutiveErrorLimit: 1000" }}
     - name: error-rate
-      count: 3
-      interval: 10s
+      {{ $timing }}
       successCondition: len(result) > 0 && result[0] < {{ .Values.gate.maxErrorRate }}
       failureCondition: len(result) > 0 && result[0] >= {{ .Values.gate.maxErrorRate }}
       provider:
         prometheus:
           address: {{ .Values.prometheus }}
           query: |
-            (sum(rate(http_requests_total{ {{- $sel }},code=~"5.."}[30s])) or vector(0))
-              / sum(rate(http_requests_total{ {{- $sel }}}[30s]))
-              and on() (sum(increase(http_requests_total{ {{- $sel }}}[30s])) >= {{ .Values.gate.minRequests }})
+            (sum(rate(http_requests_total{ {{- $new }},code=~"5.."}[30s])) or vector(0))
+              / sum(rate(http_requests_total{ {{- $new }}}[30s]))
+              {{ $enough }}
     - name: latency-p95
-      count: 3
-      interval: 10s
+      {{ $timing }}
       successCondition: len(result) > 0 && result[0] < {{ .Values.gate.maxP95Seconds }}
       failureCondition: len(result) > 0 && result[0] >= {{ .Values.gate.maxP95Seconds }}
       provider:
         prometheus:
           address: {{ .Values.prometheus }}
           query: |
-            histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{ {{- $sel }}}[30s])))
-              and on() (sum(increase(http_requests_total{ {{- $sel }}}[30s])) >= {{ .Values.gate.minRequests }})
+            histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{ {{- $new }}}[30s])))
+              {{ $enough }}
+    # Compared with the version it replaces, once both have traffic and the new one
+    # is slow enough for the difference to matter. Otherwise 0: nothing to compare.
+    - name: latency-vs-stable
+      {{ $timing }}
+      successCondition: len(result) > 0 && result[0] <= 1.5
+      failureCondition: len(result) > 0 && result[0] > 1.5
+      provider:
+        prometheus:
+          address: {{ .Values.prometheus }}
+          query: |
+            (
+              (histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{ {{- $new }}}[30s]))) > 0.1)
+              / histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{ {{- $old }}}[30s])))
+              and on() (sum(increase(http_requests_total{ {{- $old }}}[30s])) >= {{ .Values.gate.minRequests }})
+            ) or on() vector(0)
+    - name: restarts
+      {{ $timing }}
+      successCondition: len(result) > 0 && result[0] == 0
+      failureCondition: len(result) > 0 && result[0] > 0
+      provider:
+        prometheus:
+          address: {{ .Values.prometheus }}
+          query: |
+            sum(kube_pod_container_status_restarts_total{namespace={{ .Release.Namespace | quote }},container="app",pod=~"{{ .Release.Name }}-{{ "{{args.hash}}" }}-.*"})
 {{- end }}

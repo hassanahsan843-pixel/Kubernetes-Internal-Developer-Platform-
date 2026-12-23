@@ -1,7 +1,9 @@
 service: ""       # Required
 environment: ""   # Required: dev, staging or production
-# What all pods together may request. Production gets room for autoscaling.
+# What all pods together may request. A release briefly runs two versions side by side,
+# so production has room for twice the autoscaling limit. The platform checks the same
+# numbers before it deploys (backend/app/deployments/settings.py).
 quotas:
   dev: {pods: 10, requests.cpu: "1", requests.memory: 1Gi, limits.memory: 2Gi}
   staging: {pods: 10, requests.cpu: "1", requests.memory: 1Gi, limits.memory: 2Gi}
-  production: {pods: 20, requests.cpu: "2", requests.memory: 2Gi, limits.memory: 4Gi}
+  production: {pods: 22, requests.cpu: "2", requests.memory: 2560Mi, limits.memory: 4608Mi}

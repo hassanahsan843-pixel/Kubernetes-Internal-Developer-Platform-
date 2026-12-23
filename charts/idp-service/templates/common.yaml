@@ -26,10 +26,25 @@ spec:
         {{- if eq .Values.workload "web" }}
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: envoy-gateway-system}}
           podSelector: {matchLabels: {gateway.envoyproxy.io/owning-gateway-name: idp}}
+        - podSelector: {matchLabels: {idp/check: {{ .Release.Name }}}}
         {{- end }}
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}
           podSelector: {matchLabels: {app.kubernetes.io/name: prometheus}}
       ports: [{port: http, protocol: TCP}]
+{{- if eq (include "idp-service.kind" .) "Rollout" }}
+---
+# The release check may reach this service and nothing else.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-check
+spec:
+  podSelector: {matchLabels: {idp/check: {{ .Release.Name }}}}
+  policyTypes: [Ingress, Egress]
+  egress:
+    - to: [{podSelector: {matchLabels: {app: {{ .Release.Name }}}}}]
+      ports: [{port: http, protocol: TCP}]
+{{- end }}
 {{- if .Values.autoscaling.enabled }}
 ---
 apiVersion: autoscaling/v2
@@ -37,7 +52,7 @@ kind: HorizontalPodAutoscaler
 metadata:
   name: {{ .Release.Name }}
 spec:
-  {{- if eq .Values.workload "web" }}
+  {{- if eq (include "idp-service.kind" .) "Rollout" }}
   scaleTargetRef: {apiVersion: argoproj.io/v1alpha1, kind: Rollout, name: {{ .Release.Name }}}
   {{- else }}
   scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: {{ .Release.Name }}}

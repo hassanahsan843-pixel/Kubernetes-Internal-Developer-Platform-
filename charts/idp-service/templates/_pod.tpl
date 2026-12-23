@@ -1,7 +1,16 @@
+{{/* Canary unless told otherwise. Workers have no traffic to shift, so they roll. */}}
+{{- define "idp-service.strategy" -}}
+{{- if eq .Values.workload "worker" }}{{ .Values.strategy | default "rolling" }}{{ else }}{{ .Values.strategy | default "canary" }}{{ end }}
+{{- end }}
+{{/* Rollouts judge a release while it happens. Deployments are judged afterwards by the platform. */}}
+{{- define "idp-service.kind" -}}
+{{- if has (include "idp-service.strategy" .) (list "canary" "bluegreen") }}Rollout{{ else }}Deployment{{ end }}
+{{- end }}
 {{/* The pod is the same however it is rolled out. */}}
 {{- define "idp-service.pod" -}}
 metadata:
-  labels: {app: {{ .Release.Name }}}
+  # The release name in the metrics is what lets a release be judged on its own.
+  labels: {app: {{ .Release.Name }}, idp/release: {{ .Values.release | quote }}}
 spec:
   serviceAccountName: {{ .Release.Name }}
   automountServiceAccountToken: false
@@ -15,6 +24,12 @@ spec:
     - name: app
       image: {{ required "image is required" .Values.image }}
       ports: [{name: http, containerPort: 8080}]
+      {{- with .Values.env }}
+      env:
+        {{- range $name, $value := . }}
+        - {name: {{ $name }}, value: {{ $value | quote }}}
+        {{- end }}
+      {{- end }}
       resources: {{ toJson .Values.resources }}
       securityContext:
         allowPrivilegeEscalation: false

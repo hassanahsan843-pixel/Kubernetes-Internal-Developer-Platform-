@@ -1,13 +1,20 @@
 image: ""          # Full reference including the digest. Required.
 version: ""        # Source commit
+release: ""        # The platform's name for this release
 workload: web      # web: canary releases behind the gateway. worker: no incoming traffic
+strategy: ""       # canary, bluegreen, rolling or recreate. Default: canary, or rolling for a worker
 replicas: 2        # Ignored when autoscaling is on
 autoscaling: {enabled: false, min: 2, max: 10, cpuPercent: 70, scaleDownSeconds: 300}
 hostname: ""       # Required for web
 resources: {}      # Requests and limits are required
+env: {}            # Plain settings. Never secrets: these values are stored in Git
+deadlineSeconds: 120  # How long new pods may take to become ready
 canary:
   steps: [25, 50]
-  settleSeconds: 40
+  settleSeconds: 10
+check:
+  path: /          # Requested many times during a release
+  expect: ""       # The status it must return. Empty: anything below 500
 gate:
   maxErrorRate: 0.01
   maxP95Seconds: 0.5
