@@ -30,6 +30,9 @@ tasks:
       - kind get kubeconfig --internal --name {{.CLUSTER}} > "{{.ROOT_DIR}}/.kube/idp-internal.yaml"
       - docker update --memory {{.CONTROL_PLANE_MEMORY}} --memory-swap {{.CONTROL_PLANE_MEMORY}} {{.CLUSTER}}-control-plane
       - docker update --memory {{.WORKER_MEMORY}} --memory-swap {{.WORKER_MEMORY}} {{.CLUSTER}}-worker {{.CLUSTER}}-worker2
+      # A second lookup server, so images still download when Docker's own one stops.
+      - for: [control-plane, worker, worker2]
+        cmd: docker exec {{.CLUSTER}}-{{.ITEM}} sh -c 'grep -q 1.1.1.1 /etc/resolv.conf || echo nameserver 1.1.1.1 >> /etc/resolv.conf'
       - kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" wait --for=condition=Ready nodes --all --timeout=120s
 
   bootstrap:
