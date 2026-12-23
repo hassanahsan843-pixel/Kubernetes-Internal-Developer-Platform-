@@ -115,11 +115,11 @@ def main():
               "stringData": values}  # fmt: skip
     kube("apply", "-n", SPACE, "-f", "-", given=json.dumps(secret))
 
-    def install(*extra, check=True, wait="100s"):
+    def install(*extra, check=True, wait="240s"):
         return helm("upgrade", "--install", "idp", "charts/idp-platform", "-n", SPACE, "--set",
                     f"hostname={HOST}", "--set", f"images.backend={images[0]}", "--set",
                     f"images.portal={images[1]}", *extra, "--wait", "--timeout", wait,
-                    check=check)  # fmt: skip
+                    check=check, timeout=270)  # fmt: skip
 
     start = time.monotonic()
     install()
@@ -145,7 +145,7 @@ def main():
     visitors = [threading.Thread(target=visit, daemon=True) for _ in range(2)]
     for thread in visitors:
         thread.start()
-    install("--set", "settings.IDP_SESSION_HOURS=9")
+    install("--set-string", "settings.IDP_SESSION_HOURS=9")
     lost = sum(code != 401 for code in codes)
     note("upgrade loses no request", len(codes) > 50 and not lost, f"{lost} of {len(codes)}")
 
@@ -153,7 +153,7 @@ def main():
     before = len(codes)
     kube("patch", "secret", "idp-platform", "-n", SPACE, "-p", json.dumps(
         {"stringData": {"IDP_MIGRATION_URL": f"postgresql://idp_owner:wrong{at}"}}))  # fmt: skip
-    failed = install("--set", "settings.IDP_SESSION_HOURS=10", check=False, wait="45s")
+    failed = install("--set-string", "settings.IDP_SESSION_HOURS=10", check=False, wait="45s")
     hours = kube("get", "deploy", "idp-api", "-n", SPACE, "-o", "json").stdout
     note("failed migration stops the release", failed.returncode != 0 and '"10"' not in hours)
     stop.set()

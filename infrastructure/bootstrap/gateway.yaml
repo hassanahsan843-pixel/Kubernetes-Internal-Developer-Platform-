@@ -6,7 +6,23 @@ spec:
   provider:
     type: Kubernetes
     kubernetes:
-      envoyDeployment: {replicas: 2, container: {resources: {requests: {cpu: 50m, memory: 64Mi}}}}
+      # Enough guaranteed processor time to answer its own health checks on a busy computer.
+      # Both containers of a pod restart it when they answer too late.
+      envoyDeployment:
+        replicas: 2
+        container: {resources: {requests: {cpu: 200m, memory: 64Mi}}}
+        patch:
+          type: StrategicMerge
+          value:
+            spec:
+              template:
+                spec:
+                  containers:
+                    - name: envoy
+                      livenessProbe: {timeoutSeconds: 10, failureThreshold: 6}
+                    - name: shutdown-manager
+                      resources: {requests: {cpu: 50m, memory: 32Mi}}
+                      livenessProbe: {timeoutSeconds: 10, failureThreshold: 6}
       envoyService:
         type: NodePort
         externalTrafficPolicy: Cluster

@@ -315,7 +315,7 @@ def outage(lanes, rounds):
                      seen["reason"])  # fmt: skip
             else:
                 done = lane.finish(deployment)
-                note(f"R7 continues once monitoring is back, {lane.strategy}",
+                note(f"R7 ends safely once monitoring is back, {lane.strategy}",
                      done["state"] in ("succeeded", "rolled_back"), done["state"])  # fmt: skip
 
 
