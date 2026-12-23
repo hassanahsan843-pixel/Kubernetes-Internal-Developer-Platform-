@@ -1,0 +1,25 @@
+{{- $name := .Release.Name }}
+# Before every release, and once. A failed migration stops the release, and the old version
+# keeps running, so a migration must always leave the previous version working.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}-migrate
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 600
+  template:
+    metadata: {labels: {app: {{ $name }}-migrate, idp/part: migrate}}
+    spec:
+      restartPolicy: Never
+      {{- include "idp-platform.podSpec" . | nindent 6 }}
+      containers:
+        - {{ include "idp-platform.container" (dict "name" "migrate" "image" .Values.images.backend
+              "resources" .Values.api.resources
+              "command" (list "python" "-m" "alembic" "upgrade" "head")) | nindent 10 | trim }}
+          env:
+            - name: IDP_MIGRATION_URL
+              valueFrom: {secretKeyRef: {name: {{ .Values.secretName }}, key: IDP_MIGRATION_URL}}

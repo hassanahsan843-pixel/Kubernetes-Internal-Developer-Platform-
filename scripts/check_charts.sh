@@ -1,5 +1,5 @@
 #!/bin/sh
-# Render both charts for every kind of service, and prove that bad settings are refused.
+# Render the charts for every kind of service and the platform itself, and prove that bad settings are refused.
 set -eu
 cd "$(dirname "$0")/.."
 # One container for all of them: starting one per case takes minutes.
@@ -34,6 +34,14 @@ refuse service --set hostname=x.test,check.path=http://elsewhere
 refuse service --set workload=worker,strategy=canary
 refuse environment service=x,environment=qa
 refuse environment service=X,environment=dev
+
+digest="sha256:$(printf 'a%.0s' $(seq 64))"
+platform() { helm template idp /charts/idp-platform -n idp-platform --set hostname=p.test --set "$@"; }
+both="images.backend=ghcr.io/o/b@$digest,images.portal=ghcr.io/o/p@$digest"
+platform "$both" --set settings.IDP_GITHUB_OWNER=o > /tmp/platform.yaml
+[ "$(grep -c 'key: IDP_MIGRATION_URL' /tmp/platform.yaml)" = 1 ] || fail "only the migration may own the schema"
+refuse platform "images.backend=ghcr.io/o/b:latest,images.portal=ghcr.io/o/p@$digest"
+refuse platform "$both" --set settings.IDP_COOKIE_KEY=x  # secrets do not belong in values
 for file in /tmp/*.yaml; do echo "---"; cat "$file"; done
 INSIDE
 }

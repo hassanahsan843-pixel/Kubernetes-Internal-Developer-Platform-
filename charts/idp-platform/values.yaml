@@ -1,0 +1,21 @@
+# Images must be named by digest, for example ghcr.io/owner/idp-backend@sha256:...
+images: {backend: "", portal: ""}
+hostname: ""
+gateway: {name: idp, namespace: envoy-gateway-system}
+# A Secret that must already exist. Its keys become IDP_* settings for the API and the
+# worker, for example IDP_DATABASE_URL. The key IDP_MIGRATION_URL holds the database
+# owner's address, which only the migration gets to see.
+secretName: idp-platform
+settings: {}  # further IDP_* settings that are not secret
+# What the platform must reach outside the cluster. The database port is usually the only
+# one besides HTTPS.
+egressPorts: [443, 5432]
+api:
+  replicas: 2
+  resources: {requests: {cpu: 50m, memory: 192Mi}, limits: {memory: 384Mi}}
+worker:
+  replicas: 1
+  resources: {requests: {cpu: 50m, memory: 256Mi}, limits: {memory: 512Mi}}
+portal:
+  replicas: 2
+  resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {memory: 64Mi}}

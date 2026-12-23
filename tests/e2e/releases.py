@@ -338,7 +338,7 @@ def main():
     if args.action == "prepare":
         prepare(lanes)
     elif args.action == "faults":
-        faults(lanes, [args.rounds, max(1, args.rounds // 2), max(1, args.rounds // 2)])
+        faults(lanes, [-(-args.rounds // len(lanes))] * len(lanes))  # shared out, rounded up
     else:
         actions[args.action](lanes, args.rounds)
     print(f"\nafter {time.monotonic() - start:.0f} s")

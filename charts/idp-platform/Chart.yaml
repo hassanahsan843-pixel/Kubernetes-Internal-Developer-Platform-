@@ -1,0 +1,5 @@
+apiVersion: v2
+name: idp-platform
+description: The developer platform itself. PostgreSQL and the identity provider are outside.
+type: application
+version: 0.1.0

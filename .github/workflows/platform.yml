@@ -60,3 +60,47 @@ jobs:
       - name: Generate a project, then lint, test, build and probe it
         run: sh scripts/check_template.sh "$TEMPLATE"
         env: {TEMPLATE: "${{ matrix.template }}"}
+
+  # The platform's own images, for charts/idp-platform. Signed last, so an image that was
+  # not scanned is never signed.
+  publish:
+    if: github.event_name == 'push'
+    needs: [checks, backend, portal, templates]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions: {contents: read, packages: write, id-token: write}
+    strategy:
+      matrix: {include: [{image: idp-backend, context: backend}, {image: idp-portal, context: frontend}]}
+    env:
+      TRIVY: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - name: Name the image
+        env: {OWNER: "${{ github.repository_owner }}", NAME: "${{ matrix.image }}"}
+        run: echo "IMAGE=ghcr.io/${OWNER,,}/$NAME" >> "$GITHUB_ENV"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build for scanning
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with: {context: "${{ matrix.context }}", load: true, tags: "scan:local"}
+      - name: Block on fixable critical vulnerabilities
+        run: >-
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY"
+          image --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress scan:local
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with: {registry: ghcr.io, username: "${{ github.actor }}", password: "${{ github.token }}"}
+      - name: Publish
+        id: publish
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          push: true
+          tags: ${{ env.IMAGE }}:sha-${{ github.sha }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with: {cosign-release: v3.1.7}
+      - name: Sign
+        env: {DIGEST: "${{ steps.publish.outputs.digest }}"}
+        run: |
+          cosign sign --yes "$IMAGE@$DIGEST"
+          echo "Published \`$IMAGE@$DIGEST\`" >> "$GITHUB_STEP_SUMMARY"

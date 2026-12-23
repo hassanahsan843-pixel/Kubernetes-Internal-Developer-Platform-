@@ -1,0 +1,71 @@
+{{- $name := .Release.Name }}
+{{- range $part := list "api" "portal" "worker" }}
+{{- $size := index $.Values $part }}
+{{- $backend := ne $part "portal" }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{ $name }}-{{ $part }}, labels: {app: {{ $name }}-{{ $part }}}}
+spec:
+  replicas: {{ $size.replicas }}
+  revisionHistoryLimit: 3
+  strategy: {rollingUpdate: {maxUnavailable: 0, maxSurge: 1}}
+  selector: {matchLabels: {app: {{ $name }}-{{ $part }}}}
+  template:
+    metadata: {labels: {app: {{ $name }}-{{ $part }}, idp/part: {{ $part }}}}
+    spec:
+      {{- include "idp-platform.podSpec" $ | nindent 6 }}
+      # Longer than the worker needs to finish what it is doing.
+      terminationGracePeriodSeconds: 40
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: {matchLabels: {app: {{ $name }}-{{ $part }}}}
+      containers:
+        - {{ include "idp-platform.container" (dict "name" $part "resources" $size.resources
+              "image" (ternary $.Values.images.backend $.Values.images.portal $backend)
+              "command" (ternary (list "python" "-m" "app.workers.main") nil (eq $part "worker"))) | nindent 10 | trim }}
+          {{- if $backend }}
+          {{- include "idp-platform.env" $ | nindent 10 }}
+          {{- end }}
+          {{- if eq $part "api" }}
+          ports: [{name: http, containerPort: 8000}]
+          startupProbe: {tcpSocket: {port: http}, periodSeconds: 2, failureThreshold: 30}
+          # Not the database: restarting the API does not repair one that is away.
+          livenessProbe: {tcpSocket: {port: http}, periodSeconds: 10}
+          readinessProbe: {httpGet: {path: /readyz, port: http}, periodSeconds: 5, timeoutSeconds: 5}
+          lifecycle: {preStop: {sleep: {seconds: 5}}}
+          {{- else if eq $part "portal" }}
+          ports: [{name: http, containerPort: 8080}]
+          readinessProbe: {httpGet: {path: /, port: http}, periodSeconds: 5}
+          lifecycle: {preStop: {sleep: {seconds: 5}}}
+          {{- end }}
+{{- if ne $part "worker" }}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: {{ $name }}-{{ $part }}}
+spec:
+  selector: {app: {{ $name }}-{{ $part }}}
+  ports: [{name: http, port: 80, targetPort: http}]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: {{ $name }}-{{ $part }}}
+spec:
+  maxUnavailable: 1
+  selector: {matchLabels: {app: {{ $name }}-{{ $part }}}}
+{{- end }}
+{{- end }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: {{ $name }}}
+spec:
+  parentRefs: [{name: {{ .Values.gateway.name }}, namespace: {{ .Values.gateway.namespace }}}]
+  hostnames: [{{ .Values.hostname }}]
+  rules:
+    - matches: [{path: {type: PathPrefix, value: /api}}]
+      backendRefs: [{name: {{ $name }}-api, port: 80}]
+    - backendRefs: [{name: {{ $name }}-portal, port: 80}]
