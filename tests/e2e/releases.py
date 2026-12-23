@@ -188,7 +188,9 @@ def calm():
         if float(text.split("avg60=")[1].split()[0]) < 8:
             return
         if not said:
-            print(f"{time.strftime('%H:%M:%S')} waiting: the computer is short of memory", flush=True)
+            print(
+                f"{time.strftime('%H:%M:%S')} waiting: the computer is short of memory", flush=True
+            )
             said = True
         time.sleep(10)
     raise RuntimeError("the computer stayed short of memory for 30 minutes")
