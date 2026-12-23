@@ -336,7 +336,10 @@ def _roll_back(step: _Step, github, look, verify) -> int | None:
     seen = look(*_name(step), good["values"]["release"])
     if seen.phase == "healthy":
         service, namespace = _name(step)
-        gates = verify(namespace, service, good["values"]["release"], good["values"])
+        # These pods may be days old, and a restart in their past says nothing about today.
+        # Pods that keep crashing are not ready, so that still shows.
+        gates = [g for g in verify(namespace, service, good["values"]["release"], good["values"])
+                 if g["name"] != "restarts"]  # fmt: skip
         result, message = _verdict(gates)
         # Pods are ready and requests succeed. Missing metrics do not undo that.
         if result != "fail":

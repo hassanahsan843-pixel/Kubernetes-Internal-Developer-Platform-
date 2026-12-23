@@ -105,10 +105,10 @@ spec:
           jqPathExpressions: [".spec.rules[].backendRefs[].weight"]
       syncPolicy:
         automated: {selfHeal: true, prune: true}
-        retry: {limit: 3, backoff: {duration: 5s, factor: 2, maxDuration: 1m}}
-        syncOptions: [CreateNamespace=true, RespectIgnoreDifferences=true]
-        managedNamespaceMetadata:
-          labels: {pod-security.kubernetes.io/enforce: restricted}
+        # The namespace belongs to the application below, and to it alone. The first time,
+        # this one tries again until that one has made it.
+        retry: {limit: 10, backoff: {duration: 5s, factor: 2, maxDuration: 30s}}
+        syncOptions: [RespectIgnoreDifferences=true]
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet

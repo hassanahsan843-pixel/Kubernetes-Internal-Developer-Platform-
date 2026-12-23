@@ -7,7 +7,7 @@ vars:
   KUBECONFIG_FILE: "{{.ROOT_DIR}}/.kube/idp.yaml"
   # Hard limits, so this cluster cannot starve other containers on the machine.
   CONTROL_PLANE_MEMORY: 2560m
-  WORKER_MEMORY: 2048m
+  WORKER_MEMORY: 2560m
   HELM_IMAGE: alpine/helm:4.3.3@sha256:7a67b35df96f2ebc295072d4748a82853224c8ea70eed5aaddc107482d0589ba
   COSIGN_IMAGE: ghcr.io/sigstore/cosign/cosign:v3.1.7@sha256:14c59b6bf8c81a92558aef3628978860e0ca4997797cff8d1bb363d61266134d
   PYTHON_IMAGE: python:3.14-slim@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76

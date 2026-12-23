@@ -222,6 +222,15 @@ def test_a_bad_release_returns_to_exactly_what_ran_before(world):
     assert place["known_good"]["id"] == first["id"]
 
 
+def test_an_old_restart_of_the_good_version_does_not_fail_the_rollback(world):
+    world.release()
+    second = world.deploy(world.build()).json()["id"]
+    while world.state(second)["state"] != "rolling_back":
+        world.step(second, gates=BAD)
+    restarted = [*GOOD, {"stage": "Final check", "name": "restarts", "result": "fail"}]
+    assert world.finish(second, gates=restarted)["state"] == "rolled_back"
+
+
 def test_automation_stops_after_a_failed_rollback_until_a_person_acts(world):
     world.release()
     second = world.deploy(world.build()).json()["id"]

@@ -207,7 +207,8 @@ def faults(lanes, rounds):
 
     with ThreadPoolExecutor(len(lanes)) as pool:
         for job in [pool.submit(work, *pair) for pair in zip(lanes, rounds, strict=True)]:
-            job.result()
+            if error := job.exception():
+                note("every fault was tried", False, error)
 
 
 def missing(lanes, rounds):

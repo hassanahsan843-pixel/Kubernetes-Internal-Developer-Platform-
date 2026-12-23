@@ -3,3 +3,6 @@ notifications: {enabled: false}
 applicationSet: {replicas: 1, resources: {requests: {cpu: 20m, memory: 64Mi}, limits: {memory: 192Mi}}}
 configs:
   cm: {timeout.reconciliation: 15s, timeout.reconciliation.jitter: 0s}
+  params:
+    # Without this, a service changed by hand several times waits up to 5 minutes for its repair.
+    controller.self.heal.backoff.cap.seconds: "15"
