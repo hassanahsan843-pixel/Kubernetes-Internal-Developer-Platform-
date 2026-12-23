@@ -27,6 +27,16 @@ spec:
         {{- if $rollout }}
         - {group: "", kind: Service, name: {{ .Release.Name }}-canary, port: 80, weight: 0}
         {{- end }}
+---
+# The gateway must drop an idle connection before the service does. Common servers close
+# after 5 seconds, and a request sent at that moment is lost.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  targetRefs: [{group: gateway.networking.k8s.io, kind: HTTPRoute, name: {{ .Release.Name }}}]
+  timeout: {http: {connectionIdleTimeout: 3s}}
 {{- end }}
 ---
 apiVersion: monitoring.coreos.com/v1

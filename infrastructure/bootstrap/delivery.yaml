@@ -23,6 +23,7 @@ spec:
     - {group: "policy", kind: PodDisruptionBudget}
     - {group: "networking.k8s.io", kind: NetworkPolicy}
     - {group: "gateway.networking.k8s.io", kind: HTTPRoute}
+    - {group: "gateway.envoyproxy.io", kind: BackendTrafficPolicy}
     - {group: "monitoring.coreos.com", kind: PodMonitor}
 ---
 apiVersion: argoproj.io/v1alpha1
@@ -45,6 +46,7 @@ spec:
     - {group: "policy", kind: PodDisruptionBudget}
     - {group: "networking.k8s.io", kind: NetworkPolicy}
     - {group: "gateway.networking.k8s.io", kind: HTTPRoute}
+    - {group: "gateway.envoyproxy.io", kind: BackendTrafficPolicy}
     - {group: "monitoring.coreos.com", kind: PodMonitor}
 ---
 apiVersion: argoproj.io/v1alpha1
@@ -67,6 +69,7 @@ spec:
     - {group: "policy", kind: PodDisruptionBudget}
     - {group: "networking.k8s.io", kind: NetworkPolicy}
     - {group: "gateway.networking.k8s.io", kind: HTTPRoute}
+    - {group: "gateway.envoyproxy.io", kind: BackendTrafficPolicy}
     - {group: "monitoring.coreos.com", kind: PodMonitor}
 ---
 apiVersion: argoproj.io/v1alpha1

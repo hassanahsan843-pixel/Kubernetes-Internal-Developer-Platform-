@@ -59,6 +59,7 @@ class Traffic:
 
     def __init__(self, host):
         self.host, self.seen, self.stop = host, [], threading.Event()
+        self.broken = []
         self.threads = [threading.Thread(target=self.send, daemon=True) for _ in range(2)]
 
     def send(self):
@@ -70,8 +71,10 @@ class Traffic:
                     code = reply.status
             except urllib.error.HTTPError as error:
                 code = error.code
-            except OSError:
-                code = 0
+            except OSError as error:
+                code = repr(error)
+            if code != 200:
+                self.broken.append(f"{time.strftime('%H:%M:%S')} {code}")
             self.seen.append(code)
             self.stop.wait(0.3)
 
@@ -85,7 +88,8 @@ class Traffic:
 
     def failed(self, since=0):
         part = self.seen[since:]
-        return f"{sum(code != 200 for code in part)} of {len(part)} visitor requests failed"
+        failed = sum(code != 200 for code in part)
+        return f"{failed} of {len(part)} visitor requests failed {self.broken[:4] or ''}"
 
 
 class Lane:
@@ -186,10 +190,18 @@ def faults(lanes, rounds):
                 with Traffic(lane.host) as traffic:
                     done = lane.finish(lane.start(fault))
                 reason = (done["reason"] or "").lower()
-                good = (done["state"] == "rolled_back" and any(c in reason for c in causes)
-                        and lane.place()["known_good"]["id"] == known
-                        and lane.commits(done["id"]) == 2 and lane.answers())  # fmt: skip
-                note(f"{name}, {lane.strategy}", good,
+                checks = {
+                    "rolled back": done["state"] == "rolled_back",
+                    "cause named": any(cause in reason for cause in causes),
+                    "good version kept": lane.place()["known_good"]["id"] == known,
+                    "two commits": lane.commits(done["id"]) == 2,
+                    "answers afterwards": lane.answers(),
+                    # Some visitors meet the fault itself. None may be lost on the way.
+                    "no lost requests": not any(b[9:] in ("502", "503", "504")
+                                                for b in traffic.broken),
+                }  # fmt: skip
+                wrong = [check for check, passed in checks.items() if not passed]
+                note(f"{name}, {lane.strategy}", not wrong, f"{wrong or ''} "
                      f"{done['state']} in {time.monotonic() - start:.0f} s, {traffic.failed()}. "
                      f"{done['reason']}")  # fmt: skip
 
