@@ -42,9 +42,9 @@ def note(name, passed, detail=""):
               flush=True)  # fmt: skip
 
 
-def run(*command, check=True):
+def run(*command, check=True, timeout=60):
     done = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", check=False,
-                          cwd=ROOT, timeout=60)  # fmt: skip
+                          cwd=ROOT, timeout=timeout)  # fmt: skip
     if check and done.returncode:
         raise RuntimeError(f"{' '.join(command[:5])}: {done.stderr[-400:]}")
     return done.stdout
@@ -280,8 +280,8 @@ def prometheus(count):
     name = "monitoring-kube-prometheus-prometheus"
     patch = json.dumps({"spec": {"replicas": count}})
     kube("patch", "prometheus", name, "-n", "monitoring", "--type=merge", "-p", patch)
-    kube("wait", "-n", "monitoring", f"prometheus/{name}", "--timeout=50s",
-         f"--for=jsonpath={{.status.availableReplicas}}={count}")  # fmt: skip
+    kube("wait", "-n", "monitoring", f"prometheus/{name}", "--timeout=400s",
+         f"--for=jsonpath={{.status.availableReplicas}}={count}", timeout=420)  # fmt: skip
 
 
 def outage(lanes, rounds):

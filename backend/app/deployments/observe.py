@@ -35,7 +35,8 @@ def _text(item: dict, *path) -> str:
     return item if isinstance(item, str) else ""
 
 
-def look(service: str, namespace: str, release: str, cluster=Cluster) -> Seen:
+def look(service: str, namespace: str, release: str, since: datetime, cluster=Cluster) -> Seen:
+    """What the cluster says about this release. What it noted before `since` is about another."""
     argo = "/apis/argoproj.io/v1alpha1"
     with cluster() as api:
         app = api.get(f"{argo}/namespaces/argocd/applications/{namespace}")
@@ -49,7 +50,7 @@ def look(service: str, namespace: str, release: str, cluster=Cluster) -> Seen:
         labels = workload["spec"]["template"]["metadata"].get("labels", {}) if workload else {}
         if labels.get("idp/release") != release:
             return _syncing(app, release)
-        seen = _rollout(workload) if rollout else _deployment(workload)
+        seen = _rollout(workload) if rollout else _deployment(workload, since)
         if rollout:
             selector = {"labelSelector": f"rollouts-pod-template-hash="
                         f"{workload.get('status', {}).get('currentPodHash', 'none')}"}  # fmt: skip
@@ -120,13 +121,15 @@ def _overdue(item: dict) -> bool:
     return False
 
 
-def _deployment(item: dict) -> Seen:
+def _deployment(item: dict, since: datetime) -> Seen:
     spec, status = item["spec"], item.get("status", {})
     if status.get("observedGeneration", 0) < item["metadata"].get("generation", 0):
         return Seen("syncing", "Waiting for Kubernetes")
     for condition in status.get("conditions", []):
         if condition["type"] == "Progressing" and condition["status"] == "False":
-            return Seen("failed", "The new pods did not become ready in time")
+            # Kubernetes keeps this mark of a failed version until the next one makes progress.
+            if datetime.fromisoformat(condition["lastUpdateTime"]) >= since:
+                return Seen("failed", "The new pods did not become ready in time")
     want = spec.get("replicas", 1)
     counts = [status.get(k, 0) for k in ("updatedReplicas", "availableReplicas", "replicas")]
     if counts == [want] * 3:

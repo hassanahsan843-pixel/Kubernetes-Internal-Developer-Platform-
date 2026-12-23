@@ -569,6 +569,11 @@ def test_a_change_by_hand_is_recorded_once_and_our_own_is_not(world, monkeypatch
 # --- Reading the cluster ---
 
 NEW = "11111111-1111-1111-1111-111111111111"
+BEGAN = datetime(2026, 12, 1, 12, 0, 30, 500, tzinfo=UTC)
+
+
+def _timed_out(at):
+    return {"conditions": [{"type": "Progressing", "status": "False", "lastUpdateTime": at}]}
 
 
 def _cluster(monkeypatch, workload=None, kind="rollouts", *, app=None, runs=()):
@@ -590,7 +595,7 @@ def _cluster(monkeypatch, workload=None, kind="rollouts", *, app=None, runs=()):
             "status": {"observedGeneration": 2} | workload,
         }  # fmt: skip
     fake.objects[f"{argo}/{inside}/analysisruns"] = {"items": list(runs)}
-    return observe.look("shop", inside, NEW, fake.client)
+    return observe.look("shop", inside, NEW, BEGAN, fake.client)
 
 
 @pytest.mark.parametrize(
@@ -635,7 +640,8 @@ def test_an_ignored_deadline_is_enforced(seconds, step, available, phase):
     ("status", "phase"),
     [({"updatedReplicas": 2, "availableReplicas": 2, "replicas": 2}, "healthy"),
      ({"updatedReplicas": 2, "availableReplicas": 2, "replicas": 3}, "progressing"),
-     ({"conditions": [{"type": "Progressing", "status": "False"}]}, "failed"),
+     (_timed_out("2026-12-01T12:01:30Z"), "failed"),
+     (_timed_out("2026-12-01T12:00:29Z"), "progressing"),  # said about the version before
      ({"observedGeneration": 1}, "syncing")],
 )  # fmt: skip
 def test_deployment_states(monkeypatch, status, phase):

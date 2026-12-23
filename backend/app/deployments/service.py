@@ -255,7 +255,7 @@ def _name(step: _Step) -> tuple[str, str]:
 
 
 def _watch(step: _Step, look) -> int:
-    seen = look(*_name(step), step.release["values"]["release"])
+    seen = look(*_name(step), step.release["values"]["release"], step.deployment.created_at)
     if seen.phase == "failed":
         # A failure is proof only if the version was judged. Missing data is not.
         results = {gate["result"] for gate in seen.gates}
@@ -333,7 +333,7 @@ def _roll_back(step: _Step, github, look, verify) -> int | None:
             current.rollback_commit_sha = commit
             event(session, current, f"Committed the last good version to Git as {commit[:7]}")
         return SOON
-    seen = look(*_name(step), good["values"]["release"])
+    seen = look(*_name(step), good["values"]["release"], step.deployment.state_since)
     if seen.phase == "healthy":
         service, namespace = _name(step)
         # These pods may be days old, and a restart in their past says nothing about today.
