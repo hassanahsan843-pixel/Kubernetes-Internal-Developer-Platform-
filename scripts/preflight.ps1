@@ -9,7 +9,7 @@ function Write-Check([bool]$Ok, [string]$Name, [string]$Detail) {
 
 # Run each tool instead of only locating it: Windows Application Control can block
 # an installed program. Helm and Cosign have container versions in Taskfile.yml.
-$containerFallback = 'helm', 'cosign'
+$containerFallback = 'helm', 'cosign', 'terraform'
 foreach ($tool in 'docker', 'kubectl', 'kind', 'helm', 'terraform', 'trivy', 'cosign', 'git', 'gh', 'uv', 'node', 'k6') {
     # winget registers cosign under its release file name.
     $names = @($tool)
@@ -34,7 +34,7 @@ Write-Check $dockerUp 'docker engine' "$server"
 
 if ($dockerUp) {
     # Read from inside the Docker VM, using the node image the cluster needs anyway.
-    $image = (Select-String -Path "$PSScriptRoot/../infrastructure/kind/cluster.yaml" -Pattern 'kindest/node\S+').Matches[0].Value
+    $image = (Select-String -Path "$PSScriptRoot/../infrastructure/terraform/live/cluster/main.tf" -Pattern 'kindest/node[^\s"]+').Matches[0].Value
     $lines = docker run --rm --network none --entrypoint cat $image /proc/meminfo /proc/sys/fs/inotify/max_user_instances
     $free = 0
     if ("$lines" -match 'MemAvailable:\s+(\d+)') { $free = [int]([int64]$Matches[1] / 1024) }

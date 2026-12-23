@@ -1,0 +1,6 @@
+# Grafana loads every ConfigMap with this label.
+configMapGenerator:
+  - name: dashboard-services
+    namespace: monitoring
+    files: [service-overview.json]
+    options: {disableNameSuffixHash: true, labels: {grafana_dashboard: "1"}}

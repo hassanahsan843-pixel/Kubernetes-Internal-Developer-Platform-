@@ -30,6 +30,13 @@ class Settings(BaseSettings):
     cluster_name: str = "localhost"  # the name in the cluster's certificate
     cluster_ca: str = ""  # base64
     cluster_token: SecretStr = SecretStr("")
+    # Requested databases and storage. Only the runner has the three values after the switch.
+    terraform_enabled: bool = False
+    terraform_state_url: SecretStr = SecretStr("")
+    terraform_cluster_token: SecretStr = SecretStr("")  # writes in the data namespaces only
+    terraform_cli_config: str = "/srv/terraform/terraform.rc"
+    terraform_modules: str = "/srv/terraform/modules"
+    terraform_plans: str = "/var/lib/idp-terraform"
     gateway_url: str = "http://host.docker.internal:28080"  # where visitors' requests arrive
     # The charts at one exact commit. Changing it is a reviewed change to this file.
     chart_commit: str = "95d37f67b143f26421b7782549ee00ce80595b31"

@@ -1,4 +1,4 @@
 apiVersion: v2
 name: idp-environment
 description: One service's namespace in one environment, with its limits and isolation.
-version: 0.2.0
+version: 0.3.0

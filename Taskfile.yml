@@ -5,9 +5,6 @@ version: "3"
 vars:
   CLUSTER: idp
   KUBECONFIG_FILE: "{{.ROOT_DIR}}/.kube/idp.yaml"
-  # Hard limits, so this cluster cannot starve other containers on the machine.
-  CONTROL_PLANE_MEMORY: 2560m
-  WORKER_MEMORY: 2560m
   HELM_IMAGE: alpine/helm:4.3.3@sha256:7a67b35df96f2ebc295072d4748a82853224c8ea70eed5aaddc107482d0589ba
   COSIGN_IMAGE: ghcr.io/sigstore/cosign/cosign:v3.1.7@sha256:14c59b6bf8c81a92558aef3628978860e0ca4997797cff8d1bb363d61266134d
   PYTHON_IMAGE: python:3.14-slim@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76
@@ -23,53 +20,20 @@ tasks:
       - powershell -NoProfile -ExecutionPolicy Bypass -File "{{.ROOT_DIR}}/scripts/preflight.ps1"
 
   up:
-    desc: Create the idp cluster
-    deps: [preflight]
-    cmds:
-      - kind create cluster --config "{{.ROOT_DIR}}/infrastructure/kind/cluster.yaml" --kubeconfig "{{.KUBECONFIG_FILE}}"
-      - kind get kubeconfig --internal --name {{.CLUSTER}} > "{{.ROOT_DIR}}/.kube/idp-internal.yaml"
-      - docker update --memory {{.CONTROL_PLANE_MEMORY}} --memory-swap {{.CONTROL_PLANE_MEMORY}} {{.CLUSTER}}-control-plane
-      - docker update --memory {{.WORKER_MEMORY}} --memory-swap {{.WORKER_MEMORY}} {{.CLUSTER}}-worker {{.CLUSTER}}-worker2
-      # A second lookup server, so images still download when Docker's own one stops.
-      - for: [control-plane, worker, worker2]
-        cmd: docker exec {{.CLUSTER}}-{{.ITEM}} sh -c 'grep -q 1.1.1.1 /etc/resolv.conf || echo nameserver 1.1.1.1 >> /etc/resolv.conf'
-      - kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" wait --for=condition=Ready nodes --all --timeout=120s
+    desc: Create the idp cluster and everything in it, or bring it back to what the code says
+    cmds: [python scripts/cluster.py up]
 
-  bootstrap:
-    desc: Install Argo CD, Rollouts, the gateway and monitoring into the idp cluster
-    cmds:
-      - task: install-all
-      - kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" apply -f "{{.ROOT_DIR}}/infrastructure/bootstrap/dns.yaml"
-      - kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" apply -f "{{.ROOT_DIR}}/infrastructure/bootstrap/gateway.yaml"
-      - kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" apply -f "{{.ROOT_DIR}}/infrastructure/bootstrap/platform-reader.yaml"
-      - python "{{.ROOT_DIR}}/scripts/registry_access.py"
-      - kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" apply -f "{{.ROOT_DIR}}/infrastructure/bootstrap/delivery.yaml"
-      - kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" apply -f "{{.ROOT_DIR}}/infrastructure/bootstrap/root-app.yaml"
-      - kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" -n monitoring create configmap dashboard-services --from-file="{{.ROOT_DIR}}/observability/dashboards" --dry-run=client -o yaml | kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" apply -f -
-      - kubectl --kubeconfig "{{.KUBECONFIG_FILE}}" -n monitoring label configmap dashboard-services grafana_dashboard=1 --overwrite
-
-  install-all:
-    internal: true
-    deps:
-      - {task: install, vars: {NAME: argocd, NS: argocd, CHART: argo-cd --repo https://argoproj.github.io/argo-helm --version 10.20.13, VALUES: argocd}}
-      - {task: install, vars: {NAME: rollouts, NS: argo-rollouts, CHART: argo-rollouts --repo https://argoproj.github.io/argo-helm --version 2.44.2, VALUES: rollouts}}
-      - {task: install, vars: {NAME: monitoring, NS: monitoring, CHART: kube-prometheus-stack --repo https://prometheus-community.github.io/helm-charts --version 96.9.3, VALUES: monitoring}}
-      - {task: install, vars: {NAME: metrics-server, NS: kube-system, CHART: metrics-server --repo https://kubernetes-sigs.github.io/metrics-server/ --version 3.14.0, VALUES: metrics-server}}
-      - {task: install, vars: {NAME: eg, NS: envoy-gateway-system, CHART: "oci://docker.io/envoyproxy/gateway-helm --version v1.10.1"}}
-
-  install:
-    internal: true
-    cmds:
-      - task: helm
-        vars:
-          CLI_ARGS: >-
-            upgrade --install {{.NAME}} {{.CHART}} -n {{.NS}} --create-namespace
-            {{if .VALUES}}-f infrastructure/bootstrap/{{.VALUES}}.yaml{{end}} --wait --timeout 10m
+  plan:
+    desc: Show what "task up" would change in the cluster
+    cmds: [python scripts/cluster.py plan]
 
   down:
     desc: Delete the idp cluster and nothing else
-    cmds:
-      - kind delete cluster --name {{.CLUSTER}} --kubeconfig "{{.KUBECONFIG_FILE}}"
+    cmds: [python scripts/cluster.py down]
+
+  terraform-test:
+    desc: Check and test every Terraform module, without a cluster
+    cmds: [sh scripts/test_terraform.sh]
 
   # Helm and Cosign run in containers because Windows Application Control can block them.
   control-up:

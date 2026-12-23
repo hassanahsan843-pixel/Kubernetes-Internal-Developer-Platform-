@@ -22,6 +22,7 @@ from app.creations.github import GitHubError
 from app.creations.service import advance, fail
 from app.deployments import drift
 from app.deployments import service as deployments
+from app.infrastructure import service as infrastructure
 from app.pipelines import service as pipelines
 from app.pipelines.evidence import Unavailable
 from app.pipelines.models import PipelineRun, WebhookDelivery
@@ -182,6 +183,42 @@ def poll_deployments(timestamp: int) -> None:
 def scan_drift(timestamp: int) -> None:
     if get_settings().cluster_url:
         drift.scan()
+
+
+def enqueue_terraform(session: Session, run_id: uuid.UUID) -> None:
+    enqueue_once(session, run_terraform, f"terraform:{run_id}", run_id=str(run_id))
+
+
+@jobs.task(name="terraform.run", queue="terraform")
+def run_terraform(run_id: str) -> None:
+    """Runs in the Terraform runner, the only process that may change requested resources."""
+    again = infrastructure.execute(uuid.UUID(run_id))
+    if again:
+        with Session(get_engine()) as session, session.begin():
+            enqueue_terraform(session, again)
+
+
+@jobs.task(name="terraform.check", queue="terraform")
+def check_terraform(resource_id: str) -> None:
+    infrastructure.check(uuid.UUID(resource_id))
+
+
+@jobs.periodic(cron="* * * * * */30")
+@jobs.task(name="terraform.poll", queueing_lock="terraform")
+def poll_terraform(timestamp: int) -> None:
+    """Pick up any request whose next step was lost."""
+    with Session(get_engine()) as session, session.begin():
+        for run in infrastructure.waiting(session):
+            enqueue_terraform(session, run)
+
+
+@jobs.periodic(cron="41 2 * * *")
+@jobs.task(name="terraform.nightly", queueing_lock="terraform-nightly", retry=_retry)
+def check_all_terraform(timestamp: int) -> None:
+    with Session(get_engine()) as session, session.begin():
+        for resource in infrastructure.ready(session):
+            enqueue_once(session, check_terraform, f"terraform-check:{resource}",
+                         resource_id=str(resource))  # fmt: skip
 
 
 @jobs.periodic(cron="17 3 * * *")

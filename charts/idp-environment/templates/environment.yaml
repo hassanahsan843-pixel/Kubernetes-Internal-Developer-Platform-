@@ -45,3 +45,15 @@ spec:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
           podSelector: {matchLabels: {k8s-app: kube-dns}}
       ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+---
+# The data that this service asked for through the platform, in this environment only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: allow-own-data, namespace: {{ $namespace }}}
+spec:
+  podSelector: {matchLabels: {app: {{ .Values.service }}}}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: data-{{ .Values.environment }}}}
+          podSelector: {matchLabels: {idp/service: {{ .Values.service }}}}

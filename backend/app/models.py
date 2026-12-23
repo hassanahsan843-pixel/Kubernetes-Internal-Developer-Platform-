@@ -11,6 +11,7 @@ from app.core import idempotency
 from app.creations import models as creations
 from app.deployments import models as deployments
 from app.environments import models as environments
+from app.infrastructure import models as infrastructure
 from app.pipelines import models as pipelines
 from app.teams import models as teams
 from app.templates import models as templates
@@ -25,6 +26,7 @@ __all__ = [
     "idempotency",
     "deployments",
     "environments",
+    "infrastructure",
     "pipelines",
     "teams",
     "templates",

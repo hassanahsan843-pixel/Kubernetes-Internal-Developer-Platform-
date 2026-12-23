@@ -1,7 +1,8 @@
-"""Give the platform read-only access to the idp cluster.
+"""Give the platform its two accounts in the idp cluster, without showing their tokens.
 
 Usage: python scripts/cluster_access.py
-Creates the reader account and stores its token in .env without showing it.
+The reader can only look. The runner can change the data namespaces and nothing else.
+Run it again after creating the cluster anew, because the tokens are new too.
 """
 
 import json
@@ -12,29 +13,31 @@ from base64 import b64decode
 
 from github_app import ENV, store
 
-ROOT = ENV.parent
-KUBE = ("kubectl", "--kubeconfig", str(ROOT / ".kube/idp.yaml"))
+KUBE = ("kubectl", "--kubeconfig", str(ENV.parent / ".kube/idp.yaml"))
+
+
+def token(name, namespace):
+    command = [*KUBE, "get", "secret", name, "-n", namespace, "-o", "json"]
+    for _ in range(60):  # the cluster fills in the token a moment later
+        found = subprocess.run(command, check=False, capture_output=True, text=True)
+        data = json.loads(found.stdout).get("data", {}) if found.returncode == 0 else {}
+        if "token" in data:
+            return data
+        time.sleep(1)
+    sys.exit(f"The cluster has no token for {name} in {namespace}.")
 
 
 def main():
     if not ENV.exists():
         sys.exit("Run python scripts/dev_env.py first.")
-    manifest = ROOT / "infrastructure/bootstrap/platform-reader.yaml"
-    subprocess.run([*KUBE, "apply", "-f", str(manifest)], check=True)
-    command = [*KUBE, "get", "secret", "platform-reader", "-n", "idp-system", "-o", "json"]
-    for _ in range(20):  # the cluster fills in the token a moment later
-        found = subprocess.run(command, check=True, capture_output=True, text=True).stdout
-        data = json.loads(found).get("data", {})
-        if "token" in data:
-            break
-        time.sleep(0.5)
-    else:
-        sys.exit("The cluster did not create a token.")
+    reader, runner = token("platform-reader", "idp-system"), token("runner", "idp-terraform")
     # Containers reach the cluster's port on this computer through Docker Desktop.
     store({
         "IDP_CLUSTER_URL": "https://host.docker.internal:26443",
-        "IDP_CLUSTER_CA": data["ca.crt"],
-        "IDP_CLUSTER_TOKEN": b64decode(data["token"]).decode(),
+        "IDP_CLUSTER_CA": reader["ca.crt"],
+        "IDP_CLUSTER_TOKEN": b64decode(reader["token"]).decode(),
+        "IDP_TERRAFORM_CLUSTER_TOKEN": b64decode(runner["token"]).decode(),
+        "IDP_TERRAFORM_ENABLED": "true",
     })  # fmt: skip
     print("Saved in .env. Now run: docker compose up -d --wait")
 

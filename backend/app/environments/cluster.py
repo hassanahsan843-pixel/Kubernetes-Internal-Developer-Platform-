@@ -82,16 +82,17 @@ class Resources(BaseModel):
 
 
 class Cluster:
-    def __init__(self, transport: httpx.BaseTransport | None = None):
+    def __init__(self, transport: httpx.BaseTransport | None = None, token: str | None = None):
         settings = get_settings()
         if not settings.cluster_url:
             raise Unreachable("The platform is not connected to a cluster.")
         verify = True
         if transport is None:
             verify = ssl.create_default_context(cadata=b64decode(settings.cluster_ca).decode())
+        token = token or settings.cluster_token.get_secret_value()
         self.http = httpx.Client(
             base_url=settings.cluster_url, verify=verify, timeout=SECONDS, transport=transport,
-            headers={"Authorization": f"Bearer {settings.cluster_token.get_secret_value()}"},
+            headers={"Authorization": f"Bearer {token}"},
         )  # fmt: skip
 
     def __enter__(self):
@@ -110,6 +111,16 @@ class Cluster:
             reply.raise_for_status()
             return reply.json()
         except (httpx.HTTPError, ValueError) as error:
+            raise Unreachable("The cluster did not answer.") from error
+
+    def delete(self, path: str) -> None:
+        """Works only with the runner's token. The platform's own account is refused."""
+        try:
+            extra = {"sni_hostname": get_settings().cluster_name}
+            reply = self.http.delete(path, extensions=extra)
+            if reply.status_code != 404:
+                reply.raise_for_status()
+        except httpx.HTTPError as error:
             raise Unreachable("The cluster did not answer.") from error
 
 

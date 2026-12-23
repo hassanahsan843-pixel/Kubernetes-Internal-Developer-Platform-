@@ -322,3 +322,46 @@ test("settings keep what the form does not show and parse variables", async () =
   await user.click(screen.getByRole("button", { name: "Save settings" }));
   await waitFor(() => expect(sent.find((r) => r.method === "POST")?.body).toMatchObject({ values: { replicas: 3, env: { URL: "http://x?a=b" }, check: { path: "/", expect: null } } }));
 });
+
+const SIZE = { name: "size", title: "Size", description: "Memory", default: "small", options: ["small", "large"], minimum: null, maximum: null };
+const DISK = { name: "storage_gb", title: "Disk in GB", description: "Grows only", default: 1, options: null, minimum: 1, maximum: 20 };
+const MODULES = { available: true, items: [{ id: "postgres-database", name: "PostgreSQL database", description: "A database", fields: [SIZE, DISK] }] };
+const REQUEST = {
+  id: "r1", resource_id: "i1", service_id: "s1", service: "shop-api", environment: "dev", module: "postgres-database", name: "orders-db",
+  action: "delete", status: "awaiting_approval", inputs: { size: "small", storage_gb: 1 }, old_inputs: null,
+  plan: [{ resource: "manifest cluster", action: "delete", fields: [] }], destructive: true, message: null, note: "", comment: "",
+  requested_by: "dev@idp.test", decided_by: null, created_at: "2026-01-01T00:00:00Z", finished_at: null, replaces_id: null, actions: ["decide"],
+};
+
+test("an infrastructure request sends numbers as numbers", async () => {
+  replies["GET /infrastructure/modules"] = { body: MODULES };
+  replies["GET /applications/a1"] = { body: { ...APP, services: [{ id: "s1", slug: "shop-api" }] } };
+  const user = open("/infrastructure/new");
+  await user.selectOptions(await screen.findByLabelText("Application"), await screen.findByRole("option", { name: "Shop" }));
+  await screen.findByRole("option", { name: "shop-api" });
+  await user.type(screen.getByLabelText("Name"), "orders-db");
+  replies["POST /infrastructure/requests"] = { status: 202, body: REQUEST };
+  replies["GET /infrastructure/requests/r1"] = { body: REQUEST };
+  await user.click(screen.getByRole("button", { name: "Make a plan" }));
+  await waitFor(() => expect(sent.find((r) => r.method === "POST")?.body).toEqual({
+    action: "create", service_id: "s1", environment: "dev", module: "postgres-database", name: "orders-db", inputs: { size: "small", storage_gb: 1 }, note: "",
+  }));
+});
+
+test("a plan that deletes something asks for its name", async () => {
+  replies["GET /infrastructure/modules"] = { body: MODULES };
+  replies["GET /infrastructure/requests/r1"] = { body: REQUEST };
+  replies["POST /infrastructure/requests/r1/decision"] = { body: { ...REQUEST, status: "approved", actions: [] } };
+  const user = open("/infrastructure/requests/r1");
+  await user.type(await screen.findByLabelText("Type orders-db to confirm"), "orders-db");
+  await user.click(screen.getByRole("button", { name: "Approve this plan" }));
+  await waitFor(() => expect(sent.find((r) => r.method === "POST")?.body).toEqual({ decision: "approved", comment: "", confirm: "orders-db" }));
+});
+
+test("a requester sees no approval button", async () => {
+  replies["GET /infrastructure/modules"] = { body: MODULES };
+  replies["GET /infrastructure/requests/r1"] = { body: { ...REQUEST, actions: ["cancel"] } };
+  open("/infrastructure/requests/r1");
+  await screen.findByRole("button", { name: "Cancel request" });
+  expect(screen.queryByRole("button", { name: "Approve this plan" })).toBeNull();
+});

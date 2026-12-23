@@ -17,6 +17,7 @@ jobs:
       - run: .venv/bin/ruff format --check scripts tests && .venv/bin/ruff check scripts tests
       - run: .venv/bin/pytest -q tests/unit
       - run: sh scripts/check_charts.sh
+      - run: sh scripts/test_terraform.sh
       - name: Chart renders for every service
         run: |
           image="ghcr.io/example/app@sha256:$(printf 'a%.0s' {1..64})"

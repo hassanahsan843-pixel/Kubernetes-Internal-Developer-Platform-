@@ -1,0 +1,2 @@
+# Runs the databases that developers request.
+resources: {requests: {cpu: 20m, memory: 64Mi}, limits: {memory: 192Mi}}

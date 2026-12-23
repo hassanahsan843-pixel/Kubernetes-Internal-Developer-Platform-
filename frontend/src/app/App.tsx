@@ -8,6 +8,7 @@ import { CreateService, CreationProgress } from "../features/CreateService";
 import { Dashboard } from "../features/Dashboard";
 import { DeploymentDetails, Deployments } from "../features/Deployments";
 import { Environments, ResourceExplorer } from "../features/Environments";
+import { Infrastructure, InfrastructureRequest, NewInfrastructure } from "../features/Infrastructure";
 import { Login } from "../features/Login";
 import { PipelineRun, Pipelines } from "../features/Pipelines";
 import { RegisterApplication } from "../features/RegisterApplication";
@@ -20,7 +21,7 @@ import { useMutation } from "@tanstack/react-query";
 
 const TITLES: [string, string][] = [
   ["/applications", "Applications"], ["/teams", "Teams"], ["/audit", "Audit log"],
-  ["/pipelines", "Pipelines"], ["/deployments", "Deployments"], ["/environments", "Environments"], ["/services", "Resources"], ["/templates", "Templates"], ["/creations", "Create a service"], ["/settings", "Settings"], ["/login", "Sign in"], ["/", "Overview"],
+  ["/pipelines", "Pipelines"], ["/deployments", "Deployments"], ["/environments", "Environments"], ["/infrastructure", "Infrastructure"], ["/services", "Resources"], ["/templates", "Templates"], ["/creations", "Create a service"], ["/settings", "Settings"], ["/login", "Sign in"], ["/", "Overview"],
 ];
 
 export function App() {
@@ -55,6 +56,7 @@ function Shell({ me }: { me: Me }) {
     ["/pipelines", "Pipelines", can(me, "catalog.read")],
     ["/deployments", "Deployments", can(me, "catalog.read")],
     ["/environments", "Environments", can(me, "catalog.read")],
+    ["/infrastructure", "Infrastructure", can(me, "catalog.read")],
     ["/templates", "Templates", can(me, "catalog.read")],
     ["/teams", "Teams", can(me, "catalog.read")],
     ["/audit", "Audit log", can(me, "audit.read")],
@@ -103,6 +105,9 @@ function Shell({ me }: { me: Me }) {
               <Route path="/deployments/:id" element={<DeploymentDetails />} />
               <Route path="/environments" element={<Environments />} />
               <Route path="/services/:id/environments/:environment" element={<ResourceExplorer />} />
+              <Route path="/infrastructure" element={<Infrastructure me={me} />} />
+              <Route path="/infrastructure/new" element={<NewInfrastructure />} />
+              <Route path="/infrastructure/requests/:id" element={<InfrastructureRequest />} />
               <Route path="/templates" element={<Templates me={me} />} />
               <Route path="/teams" element={<Teams me={me} />} />
               <Route path="/teams/:id" element={<TeamPage me={me} />} />

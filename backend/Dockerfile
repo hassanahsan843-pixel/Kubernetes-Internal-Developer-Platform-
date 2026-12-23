@@ -30,3 +30,24 @@ COPY app ./app
 USER 10001:10001
 EXPOSE 8000
 CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+
+# The Terraform runner: the same code, plus Terraform, its providers and the reviewed modules.
+FROM hashicorp/terraform:1.17.3@sha256:6d6999dfef9c3b8c2e2b34bd13cd8c5f856b17565933d505c62add4893891a0f AS terraform
+WORKDIR /w
+COPY --from=terraform-files runner/providers.tf ./
+RUN terraform init && mv .terraform/providers /providers
+
+FROM runtime AS runner
+COPY --from=terraform /bin/terraform /usr/local/bin/terraform
+COPY --from=terraform /providers /srv/terraform/providers
+COPY --from=terraform-files modules /srv/terraform/modules
+COPY --from=terraform-files runner/terraform.rc /srv/terraform/terraform.rc
+COPY --from=terraform /w/.terraform.lock.hcl /srv/terraform/modules/providers.lock.hcl
+COPY --from=terraform /w/providers.tf /srv/terraform/modules/providers.tf
+USER 0
+RUN install -d -o 10001 -g 10001 -m 700 /var/lib/idp-terraform
+USER 10001:10001
+CMD ["python", "-m", "app.workers.main", "terraform"]
+
+# Without a named target, the result is the ordinary image.
+FROM runtime

@@ -25,6 +25,7 @@ x-backend: &backend
     IDP_CLUSTER_TOKEN: ${IDP_CLUSTER_TOKEN:-}
     IDP_REGISTRY_TOKEN: ${IDP_REGISTRY_TOKEN:-}
     IDP_GITHUB_WEBHOOK_SECRET: ${IDP_GITHUB_WEBHOOK_SECRET:-}
+    IDP_TERRAFORM_ENABLED: ${IDP_TERRAFORM_ENABLED:-false}
 
 services:
   postgres:
@@ -98,6 +99,31 @@ services:
     stop_grace_period: 25s
     depends_on: {migrate: {condition: service_completed_successfully}}
 
+  # The only process that can create or delete requested databases and storage. It holds that
+  # access and none of the other secrets, and it accepts no connections.
+  terraform:
+    <<: *backend
+    build:
+      context: backend
+      target: runner
+      additional_contexts: {terraform-files: ./infrastructure/terraform}
+    image: idp-runner:dev
+    command: [python, -m, app.workers.main, terraform]
+    mem_limit: 640m
+    restart: unless-stopped
+    stop_grace_period: 25s
+    environment:
+      IDP_DATABASE_URL: postgresql://idp_app:${IDP_DB_APP_PASSWORD}@postgres:5432/idp
+      IDP_OIDC_CLIENT_SECRET: not-used-here
+      IDP_COOKIE_KEY: not-used-here
+      IDP_CLUSTER_URL: ${IDP_CLUSTER_URL:-}
+      IDP_CLUSTER_CA: ${IDP_CLUSTER_CA:-}
+      IDP_TERRAFORM_ENABLED: ${IDP_TERRAFORM_ENABLED:-false}
+      IDP_TERRAFORM_CLUSTER_TOKEN: ${IDP_TERRAFORM_CLUSTER_TOKEN:-}
+      IDP_TERRAFORM_STATE_URL: postgres://idp_requests:${IDP_TERRAFORM_REQUESTS_PASSWORD:-}@postgres:5432/terraform_requests?sslmode=disable
+    volumes: ["terraform-plans:/var/lib/idp-terraform"]
+    depends_on: {migrate: {condition: service_completed_successfully}}
+
   portal:
     build: {context: frontend}
     image: idp-portal:dev
@@ -116,4 +142,5 @@ services:
       retries: 12
 
 volumes:
+  terraform-plans:
   postgres:
