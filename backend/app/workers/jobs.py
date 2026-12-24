@@ -24,10 +24,12 @@ from app.creations.github import GitHubError
 from app.creations.service import advance, fail
 from app.deployments import drift
 from app.deployments import service as deployments
+from app.environments.cluster import Unreachable
 from app.infrastructure import service as infrastructure
 from app.pipelines import service as pipelines
 from app.pipelines.evidence import Unavailable
 from app.pipelines.models import PipelineRun, WebhookDelivery
+from app.reliability import service as reliability
 from app.upgrades import service as upgrades
 
 log = logging.getLogger(__name__)
@@ -229,6 +231,37 @@ def check_all_terraform(timestamp: int) -> None:
         for resource in infrastructure.ready(session):
             enqueue_once(session, check_terraform, f"terraform-check:{resource}",
                          resource_id=str(resource))  # fmt: skip
+
+
+def enqueue_rules(session: Session, place_id: uuid.UUID) -> None:
+    enqueue_once(session, publish_rules, f"slo:{place_id}", place_id=str(place_id))
+
+
+@jobs.task(name="slo.publish", retry=_retry)
+def publish_rules(place_id: str) -> None:
+    reliability.publish(uuid.UUID(place_id))
+
+
+@jobs.periodic(cron="*/5 * * * *")
+@jobs.task(name="slo.measure", queueing_lock="slo-measure")
+def measure_objectives(timestamp: int) -> None:
+    settings = get_settings()
+    if settings.github_available:
+        with Session(get_engine()) as session, session.begin():
+            for place in reliability.unpublished(session):
+                enqueue_rules(session, place)
+    if settings.cluster_url:
+        try:
+            reliability.measure()
+        except Unreachable as error:
+            log.warning("objectives not measured: %s", error)  # the next run catches up
+
+
+@jobs.periodic(cron="* * * * * */15")
+@jobs.task(name="incidents.detect", queueing_lock="incidents", lock="incidents")
+def detect_incidents(timestamp: int) -> None:
+    if get_settings().cluster_url:
+        reliability.detect()
 
 
 @jobs.periodic(cron="17 3 * * *")

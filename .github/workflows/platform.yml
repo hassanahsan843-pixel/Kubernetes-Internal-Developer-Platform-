@@ -18,6 +18,7 @@ jobs:
       - run: .venv/bin/pytest -q tests/unit
       - run: sh scripts/check_charts.sh
       - run: .venv/bin/python scripts/check_collector.py
+      - run: .venv/bin/python scripts/check_slo_rules.py
       - run: sh scripts/test_terraform.sh
       - name: Chart renders for every service
         run: |

@@ -55,6 +55,8 @@ class Deployment(Record):
     requested_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     note: Mapped[str] = mapped_column(String(500), default="")
     override_reason: Mapped[str | None] = mapped_column(String(500))
+    # A test or a demonstration. It does not count as delivered work.
+    test: Mapped[bool] = mapped_column(default=False)
     rollback_of_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("deployments.id"))
     commit_sha: Mapped[str | None] = mapped_column(String(40))
     rollback_commit_sha: Mapped[str | None] = mapped_column(String(40))

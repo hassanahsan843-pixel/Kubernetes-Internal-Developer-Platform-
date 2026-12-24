@@ -13,6 +13,7 @@ from app.deployments import models as deployments
 from app.environments import models as environments
 from app.infrastructure import models as infrastructure
 from app.pipelines import models as pipelines
+from app.reliability import models as reliability
 from app.teams import models as teams
 from app.templates import models as templates
 from app.upgrades import models as upgrades
@@ -28,6 +29,7 @@ __all__ = [
     "environments",
     "infrastructure",
     "pipelines",
+    "reliability",
     "teams",
     "templates",
     "upgrades",

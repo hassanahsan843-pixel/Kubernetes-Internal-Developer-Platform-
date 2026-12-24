@@ -4,7 +4,9 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { line, round } from "../components/Chart";
+import { lasted } from "../features/Incidents";
 import { arrange } from "../features/Monitoring";
+import { left, share } from "../features/Objectives";
 import { App } from "./App";
 
 const TEAM = { id: "t1", slug: "pay", name: "Payments", cost_center: null };
@@ -66,7 +68,7 @@ test("an unknown error code in the address is never shown as text", async () => 
 test("the overview says unknown, not healthy, for what is not measured", async () => {
   open("/");
   await screen.findByText("2 registered applications");
-  expect(screen.getAllByText("Unknown")).toHaveLength(7);
+  await waitFor(() => expect(screen.getAllByText("Unknown")).toHaveLength(6));
 });
 
 test("a failed refresh marks the data as out of date instead of hiding it", async () => {
@@ -423,4 +425,61 @@ test("a chart leaves a gap where nothing was measured", () => {
 test("steps are placed under their parent, also when a parent is missing or a trace is damaged", () => {
   const spans = [{ id: "c", parent: "b" }, { id: "a", parent: "lost" }, { id: "b", parent: "a" }, { id: "x", parent: "y" }, { id: "y", parent: "x" }];
   expect(arrange(spans).map(({ span, depth }) => `${span.id}${depth}`)).toEqual(["a0", "b1", "c2"]);
+});
+
+const OBJECTIVE = {
+  id: "o1", service_id: "s1", service: "shop-api", environment: "production", kind: "availability", objective: 99.9, threshold_ms: null, window_days: 30,
+  good: 0, total: 0, compliance: null, remaining: null, policy: "unknown", measured_at: null, alerts_published: false, can_edit: true,
+};
+const INCIDENT = {
+  id: "i1", number: 7, title: "shop-api: no pod is ready", severity: 2, state: "detected", source: "alert", service_id: "s1", service: "shop-api", environment: "production",
+  firing: ["down"], deployment_id: "d1", lead: null, started_at: "2027-01-15T08:00:00Z", detected_at: "2027-01-15T08:02:00Z", recovered_at: null, resolved_at: null,
+  acknowledged_at: null, closed_at: null, has_report: false, can_edit: true, next_states: ["acknowledged"],
+  events: [{ at: "2027-01-15T07:58:00Z", kind: "deployment", message: "Release of abc1234 was started", actor: "system", deployment_id: "d1" }],
+};
+
+test("numbers about an objective never look better than they are", () => {
+  expect(share(0.99996)).toBe("99.996%");
+  expect(share(0.999999)).toBe("99.999%");
+  expect([left(0.999), left(0), left(-0.001), left(null)]).toEqual(["99%", "0%", "Overspent by 1%", "–"]);
+  expect(lasted("2027-01-15T08:00:00Z", "2027-01-15T09:05:00Z")).toBe("1 h 5 min");
+});
+
+test("an objective without requests is not on target", async () => {
+  replies["GET /slos"] = { body: [OBJECTIVE] };
+  open("/objectives");
+  await screen.findByText("No requests measured");
+  expect(screen.queryByText("On target")).toBeNull();
+  expect(screen.queryByRole("link", { name: "Add an objective" })).toBeNull(); // this person may not
+});
+
+test("an incident is taken on, and its likely cause is one click away", async () => {
+  replies["GET /incidents/i1"] = { body: INCIDENT };
+  replies["POST /incidents/i1/transition"] = { body: INCIDENT };
+  const user = open("/incidents/i1");
+  await user.type(await screen.findByLabelText("What did you find or do?"), "Looking");
+  expect(screen.getByRole("link", { name: "The release shortly before it" }).getAttribute("href")).toBe("/deployments/d1");
+  expect(screen.getByText(/still firing/).textContent).toContain("down");
+  await user.click(screen.getByRole("button", { name: "Take it on" }));
+  await waitFor(() => expect(sent.find((r) => r.method === "POST")?.body).toEqual({ state: "acknowledged", message: "Looking" }));
+});
+
+test("a serious incident offers its report before it can be closed", async () => {
+  replies["GET /incidents/i1"] = { body: { ...INCIDENT, state: "resolved", firing: [], recovered_at: "2027-01-15T08:10:00Z", next_states: ["investigating", "closed"] } };
+  replies["GET /incidents/i1/report"] = { body: { text: "# Incident 7\n\nTODO\n", saved: false } };
+  replies["PUT /incidents/i1/report"] = problem(422, "report_unfinished", "Some sections still say TODO.");
+  const user = open("/incidents/i1");
+  await user.click(await screen.findByRole("button", { name: "Write report" }));
+  await screen.findByDisplayValue(/TODO/);
+  await user.click(screen.getByRole("button", { name: "Save report" }));
+  await screen.findByText("Some sections still say TODO.");
+});
+
+test("the overview calls what it cannot know unknown", async () => {
+  replies["GET /incidents"] = { body: { items: [INCIDENT], next_cursor: null } };
+  replies["GET /slos"] = { body: [{ ...OBJECTIVE, policy: "blocked" }] };
+  open("/");
+  await screen.findByText("1 open, the worst has severity 2");
+  await screen.findByText("1 of 1 missed");
+  expect((await screen.findAllByText("Unknown")).length).toBe(4);
 });

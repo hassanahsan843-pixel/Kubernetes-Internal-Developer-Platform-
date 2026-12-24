@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
 import { Empty, Field, Loaded, Problem } from "../components/ui";
-import { get } from "../lib/api";
+import { ApiError, get } from "../lib/api";
 import { useSubmit } from "../lib/useSubmit";
 import { DeploymentState, STRATEGIES, type Summary } from "./Deployments";
 
@@ -15,6 +15,7 @@ type Place = {
   builds: { id: string; commit_sha: string; title: string; verified_at: string | null }[];
   drift: { detected_at: string; message: string }[];
   warning: string | null;
+  budget: "open" | "careful" | "blocked" | "unknown";
 };
 type Settings = {
   strategy: string;
@@ -86,7 +87,8 @@ function Halted({ base, reason, mayClear }: { base: string; reason: string; mayC
 function DeployForm({ service, environment, place }: { service: string; environment: string; place: Place }) {
   const navigate = useNavigate();
   const submit = useSubmit<Summary>([["place"], ["deployments"]], (made) => void navigate(`/deployments/${made.id}`));
-  const failedBefore = (submit.error as { code?: string } | null)?.code === "not_deployable";
+  const refused = submit.error instanceof ApiError ? submit.error.code : "";
+  const needsReason = ["not_deployable", "error_budget_low", "error_budget_used_up"].includes(refused);
   if (!place.builds.length) return <Empty>There is no verified image to deploy. One appears here after a pipeline on the main branch passes.</Empty>;
   const send = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -106,11 +108,13 @@ function DeployForm({ service, environment, place }: { service: string; environm
         )}
       </Field>
       <Field label="Note">{(id) => <input id={id} name="note" className="field" maxLength={500} />}</Field>
-      {failedBefore && (
-        <Field label="Reason to try a failed version again" hint="Recorded in the audit log.">
+      {needsReason && (
+        <Field label={refused === "not_deployable" ? "Reason to try a failed version again" : "Reason for an exception"} hint="Recorded in the audit log.">
           {(id, hint) => <input id={id} aria-describedby={hint} name="override" className="field" minLength={3} maxLength={500} />}
         </Field>
       )}
+      {place.budget === "careful" && <p className="text-warn">Less than a quarter of the error budget is left, so this needs the canary strategy. <Link to="/objectives" className="link">Objectives</Link></p>}
+      {place.budget === "blocked" && <p className="text-bad">The error budget is used up. Only a site reliability engineer can release a repair. <Link to="/objectives" className="link">Objectives</Link></p>}
       {place.warning && <p className="text-warn">{place.warning}</p>}
       <Problem error={submit.error} />
       <button className="button primary" disabled={submit.isPending}>Deploy to {environment}</button>

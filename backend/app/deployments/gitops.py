@@ -14,6 +14,7 @@ REPOSITORY = "idp-gitops"
 README = """# Desired state
 
 What should be running, one file per service and environment: `services/NAME/ENVIRONMENT.json`.
+The alerts that follow from the objectives of a service are in `rules/`.
 The platform writes these files and Argo CD applies them. To change something, use the platform,
 because a change made here by hand is replaced by the next deployment.
 """
@@ -74,6 +75,12 @@ def prepare() -> str:
             body = {"message": "Explain this repository", "sha": found["sha"], "branch": "main",
                     "content": b64encode(README.encode()).decode()}  # fmt: skip
             github._call("PUT", f"{base}/contents/README.md", json=body)
+        # Argo CD reads this folder, so it must exist before the first objective.
+        if not github._call("GET", f"{base}/contents/rules/README.md", missing_ok=True):
+            text = b"Alert rules, written by the platform from the objectives of each service.\n"
+            github._call("PUT", f"{base}/contents/rules/README.md", json={
+                "message": "Make a place for alert rules", "branch": "main",
+                "content": b64encode(text).decode()})  # fmt: skip
         rules = github._call("GET", f"{base}/rulesets")
         if not rules:
             github._call("POST", f"{base}/rulesets", json={

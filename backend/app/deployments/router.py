@@ -31,6 +31,9 @@ from app.deployments.models import (
 from app.deployments.service import event, is_worker, lock, move, refusal
 from app.environments.models import Environment
 from app.pipelines.models import Artifact, PipelineRun
+from app.reliability import slo
+from app.reliability.models import Slo
+from app.reliability.service import budgets
 from app.users.models import User
 from app.workers.jobs import enqueue_deployment
 
@@ -50,10 +53,13 @@ class NewDeployment(BaseModel):
     artifact_id: uuid.UUID
     note: Reason = ""
     override_reason: Needed | None = None
+    test: bool = False
 
 
 class Promotion(BaseModel):
     note: Reason = ""
+    override_reason: Needed | None = None
+    test: bool = False
 
 
 class RollbackRequest(BaseModel):
@@ -161,6 +167,7 @@ class Place(BaseModel):
     builds: list[Build]
     drift: list[Drift]
     warning: str | None
+    budget: str  # open, careful, blocked or unknown
 
 
 class Config(BaseModel):
@@ -385,6 +392,7 @@ def get_place(service_id: uuid.UUID, environment: str, session: DbSession,
             "rolling": "A bad release reaches visitors before it is undone, "
                        "because nothing holds traffic back.",
         }.get(strategy),
+        budget=_budget(session, place) if target.requires_approval else "open",
     )  # fmt: skip
 
 
@@ -414,8 +422,36 @@ def _effective(session: Session, service: Service, environment: Environment,
     return current, chart.merged(environment.slug, worker, current.values if current else {})
 
 
+def _budget(session: Session, place: ServiceEnvironment | None) -> str:
+    """What the error budget that is worst off says about new releases."""
+    if not place:
+        return "unknown"
+    states = {slo.policy(seen.remaining)
+              for _, seen in budgets(session, Slo.service_environment_id == place.id)}  # fmt: skip
+    return next((s for s in ("blocked", "careful", "open") if s in states), "unknown")
+
+
+def _respect_budget(session: Session, principal: Principal, place: ServiceEnvironment,
+                    strategy: str, worker: bool, override: str | None) -> None:  # fmt: skip
+    """With little budget left, releases go carefully. With none, only repairs go out."""
+    state = _budget(session, place)
+    if state not in ("blocked", "careful"):
+        return
+    if state == "careful" and (worker or strategy == "canary"):
+        return
+    sre = principal.visible_teams(P.RELIABILITY_MANAGE) is None
+    if override and sre:
+        return
+    if state == "careful":
+        raise Problem(409, "error_budget_low", "Less than a quarter of the error budget is left, "
+                      "so production needs the canary strategy. An SRE can allow an exception "
+                      "with a reason.")  # fmt: skip
+    raise Problem(409, "error_budget_used_up", "The error budget is used up. Only a repair may go "
+                  "to production, started by an SRE with a reason.")  # fmt: skip
+
+
 def _start(session: Session, principal: Principal, service: Service, environment: Environment,
-           artifact: Artifact, *, note: str, override: str | None = None,
+           artifact: Artifact, *, note: str, override: str | None = None, test: bool = False,
            copy_of: Deployment | None = None, rollback_of: Deployment | None = None):  # fmt: skip
     place = _place(session, service, environment)
     if _active(session, place):
@@ -424,7 +460,7 @@ def _start(session: Session, principal: Principal, service: Service, environment
         id=uuid.uuid7(), service_environment_id=place.id, artifact_id=artifact.id,
         requested_by=principal.user.id, note=note, override_reason=override, gates=[],
         rollback_of_id=rollback_of.id if rollback_of else None, state="validating",
-        waited_seconds=0,
+        waited_seconds=0, test=rollback_of.test if rollback_of else test,
     )  # fmt: skip
     if copy_of:  # exactly what ran before, so nothing is built or judged differently
         deployment.release, deployment.strategy = copy_of.release, copy_of.strategy
@@ -444,6 +480,9 @@ def _start(session: Session, principal: Principal, service: Service, environment
     reason = refusal(session, deployment, place, service, environment, artifact)
     if reason:
         raise Problem(409, "not_deployable", reason)
+    if environment.requires_approval and not rollback_of:
+        worker = is_worker(session, service)
+        _respect_budget(session, principal, place, deployment.strategy, worker, override)
     session.add(deployment)
     session.flush()
     event(session, deployment, f"Requested by {principal.user.email}")
@@ -467,7 +506,7 @@ def deploy(body: NewDeployment, key: IdempotencyKey, session: DbSession,
         if not artifact or artifact.service_id != service.id:
             raise not_found("artifact")
         return _start(session, principal, service, environment, artifact, note=body.note,
-                      override=body.override_reason)  # fmt: skip
+                      override=body.override_reason, test=body.test)  # fmt: skip
 
     return run_once(session, principal.user.id, key, "deployment.create", body, Summary, start)
 
@@ -494,7 +533,8 @@ def promote(deployment_id: uuid.UUID, body: Promotion, key: IdempotencyKey, sess
         if deployment.state != "succeeded" or not following:
             raise Problem(409, "not_promotable", "Only a successful deployment can move on.")
         _allow(principal, session, service, following)
-        return _start(session, principal, service, following, artifact, note=body.note)
+        return _start(session, principal, service, following, artifact, note=body.note,
+                      override=body.override_reason, test=body.test)  # fmt: skip
 
     return run_once(
         session, principal.user.id, key, f"deployment.promote:{deployment_id}", body, Summary, start

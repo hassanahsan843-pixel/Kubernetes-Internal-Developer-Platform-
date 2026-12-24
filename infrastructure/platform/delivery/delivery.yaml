@@ -138,3 +138,27 @@ spec:
       syncPolicy:
         automated: {selfHeal: true, prune: true}
         retry: {limit: 3, backoff: {duration: 5s, factor: 2, maxDuration: 1m}}
+---
+# Alert rules that follow from the objectives teams set in the platform. Nothing but rules, and
+# only next to Prometheus.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata: {name: idp-rules, namespace: argocd}
+spec:
+  description: Alert rules of all services
+  sourceRepos: [https://github.com/Kubernetes-Internal-Dev-Platform/idp-gitops.git]
+  destinations: [{server: "https://kubernetes.default.svc", namespace: monitoring}]
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist: [{group: "monitoring.coreos.com", kind: PrometheusRule}]
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: service-rules, namespace: argocd}
+spec:
+  project: idp-rules
+  destination: {server: "https://kubernetes.default.svc", namespace: monitoring}
+  source: {repoURL: "https://github.com/Kubernetes-Internal-Dev-Platform/idp-gitops.git", targetRevision: main, path: rules}
+  syncPolicy:
+    automated: {selfHeal: true, prune: true, allowEmpty: true}
+    retry: {limit: -1, backoff: {duration: 10s, factor: 2, maxDuration: 1m}}
+    syncOptions: [ServerSideApply=true]

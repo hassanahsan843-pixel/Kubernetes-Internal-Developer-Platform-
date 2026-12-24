@@ -45,7 +45,7 @@ export const get = async <T>(path: string) => (await call<T>(path)).data;
 
 export type Page<T> = { items: T[]; next_cursor: string | null };
 export type Permission =
-  | "catalog.read" | "catalog.write" | "audit.read" | "access.manage" | "jobs.manage" | "template.manage";
+  | "catalog.read" | "catalog.write" | "audit.read" | "access.manage" | "jobs.manage" | "template.manage" | "reliability.manage";
 export type Me = {
   id: string;
   email: string;
