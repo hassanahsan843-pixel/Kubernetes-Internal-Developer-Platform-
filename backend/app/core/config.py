@@ -41,7 +41,7 @@ class Settings(BaseSettings):
     telemetry_host: str = "telemetry.idp.localhost"  # its name at the gateway
     gateway_url: str = "http://host.docker.internal:28080"  # where visitors' requests arrive
     # The charts at one exact commit. Changing it is a reviewed change to this file.
-    chart_commit: str = "abc7305683808c27c3b13c368b75ae808c716e15"
+    chart_commit: str = "1eba0f58120a88180d1910a6634e45a9e9259d95"
     template_source: str = (
         "https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-.git"
     )
