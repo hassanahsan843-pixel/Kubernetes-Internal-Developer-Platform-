@@ -1,0 +1,70 @@
+# Which images may run. The pipeline of an image is named by exact commits: GitHub also finds commits
+# of strangers' forks under this repository's name, so "any commit" would trust their pipelines.
+# scripts/check_policies.py compares the list with the released versions.
+#
+# The age of a scan is judged when a deployment is requested, not here. Otherwise a pod that restarts
+# during an outage could be refused, because the scan got too old while the service ran.
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
+metadata: {name: verify-signature}
+spec:
+  failurePolicy: Fail
+  validationActions: [Audit]
+  webhookConfiguration: {timeoutSeconds: 30} # a first check downloads the signatures
+  matchConstraints:
+    namespaceSelector: {matchExpressions: [{key: idp/service, operator: Exists}]}
+    resourceRules:
+      - {apiGroups: [""], apiVersions: [v1], operations: [CREATE], resources: [pods]}
+  matchImageReferences: [{glob: "ghcr.io/*"}] # allowed-registries refuses all others
+  validationConfigurations: {mutateDigest: false, verifyDigest: true, required: true}
+  attestors:
+    - name: pipeline
+      cosign:
+        ctlog: {url: "https://rekor.sigstore.dev"}
+        keyless:
+          identities:
+            - {issuer: "https://token.actions.githubusercontent.com", subject: "https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-/.github/workflows/service-ci.yml@18c817b2e2a1e53ad53065764785339d0a9f03fd"} # v1.0.0
+            - {issuer: "https://token.actions.githubusercontent.com", subject: "https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-/.github/workflows/service-ci.yml@a3b75545e55413a541646f6eb537975083def4be"} # v1.1.0
+            - {issuer: "https://token.actions.githubusercontent.com", subject: "https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-/.github/workflows/service-ci.yml@8c002135f314527c09f22d1d2a7f2d3eed0fed96"} # v1.2.0
+            - {issuer: "https://token.actions.githubusercontent.com", subject: "https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-/.github/workflows/service-ci.yml@e7e3fdb39cf84eb0d6ad6d636d238d084d0f7a6e"} # v1.3.0
+            - {issuer: "https://token.actions.githubusercontent.com", subject: "https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-/.github/workflows/service-ci.yml@refs/heads/main"} # the platform itself
+  validations:
+    - message: The image is not signed by a released version of the platform's pipeline.
+      expression: images.containers.map(image, verifyImageSignatures(image, [attestors.pipeline])).all(count, count > 0)
+---
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
+metadata: {name: verify-scan}
+spec:
+  failurePolicy: Fail
+  validationActions: [Audit]
+  webhookConfiguration: {timeoutSeconds: 30} # a first check downloads the signatures
+  matchConstraints:
+    namespaceSelector: {matchExpressions: [{key: idp/service, operator: Exists}]}
+    resourceRules:
+      - {apiGroups: [""], apiVersions: [v1], operations: [CREATE], resources: [pods]}
+  matchImageReferences: [{glob: "ghcr.io/*"}] # allowed-registries refuses all others
+  validationConfigurations: {mutateDigest: false, verifyDigest: true, required: true}
+  attestors:
+    - name: pipeline
+      cosign:
+        ctlog: {url: "https://rekor.sigstore.dev"}
+        keyless:
+          identities:
+            - {issuer: "https://token.actions.githubusercontent.com", subject: "https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-/.github/workflows/service-ci.yml@18c817b2e2a1e53ad53065764785339d0a9f03fd"} # v1.0.0
+            - {issuer: "https://token.actions.githubusercontent.com", subject: "https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-/.github/workflows/service-ci.yml@a3b75545e55413a541646f6eb537975083def4be"} # v1.1.0
+            - {issuer: "https://token.actions.githubusercontent.com", subject: "https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-/.github/workflows/service-ci.yml@8c002135f314527c09f22d1d2a7f2d3eed0fed96"} # v1.2.0
+            - {issuer: "https://token.actions.githubusercontent.com", subject: "https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-/.github/workflows/service-ci.yml@e7e3fdb39cf84eb0d6ad6d636d238d084d0f7a6e"} # v1.3.0
+            - {issuer: "https://token.actions.githubusercontent.com", subject: "https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-/.github/workflows/service-ci.yml@refs/heads/main"} # the platform itself
+  attestations:
+    - {name: scan, intoto: {type: "https://cosign.sigstore.dev/attestation/vuln/v1"}}
+  validations:
+    - message: The image has no signed vulnerability scan.
+      expression: >-
+        images.containers.map(image,
+        verifyAttestationSignatures(image, attestations.scan, [attestors.pipeline])).all(count, count > 0)
+    - message: The image has critical vulnerabilities that already have a fix.
+      expression: >-
+        images.containers.map(image, extractPayload(image, attestations.scan).predicate.scanner.result.Results).all(results,
+        results.all(r, r.?Vulnerabilities.orValue([]).all(v,
+        v.Severity != 'CRITICAL' || v.?FixedVersion.orValue('') == '')))
