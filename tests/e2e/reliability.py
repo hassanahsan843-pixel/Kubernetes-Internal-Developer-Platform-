@@ -40,8 +40,12 @@ class Production(Lane):
 
     def __init__(self, service):
         super().__init__(service, "production", "canary")
+        # Changing the strategy of a running service would interrupt it, so the platform refuses.
+        known = self.place()["known_good"]
+        if known:
+            self.strategy = self.get(known["id"])["strategy"]
         self.owner = self.person  # changes the settings of the service
-        self.person, self.approver = Person("sre"), Person("platform")
+        self.person, self.approver = Person("sre"), Person("devops")
 
     def start(self, fault=""):
         self.person, engineer = self.owner, self.person
