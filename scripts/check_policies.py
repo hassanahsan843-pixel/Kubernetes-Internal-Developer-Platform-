@@ -144,8 +144,9 @@ def signers():
     tags = dict(reversed(line.split("\t")) for line in lines)
     released = {commit for ref, commit in tags.items() if f"{ref}^{{}}" not in tags}
     for policy in yaml.safe_load_all((POLICIES / "images.yaml").read_text("utf-8")):
-        names = policy["spec"]["attestors"][0]["cosign"]["keyless"]["identities"]
-        listed = {i["subject"].rpartition("@")[2] for i in names} - {"refs/heads/main"}
+        (name,) = policy["spec"]["attestors"][0]["cosign"]["keyless"]["identities"]
+        listed = set(name["subjectRegExp"].rpartition("@(")[2].removesuffix(")$").split("|"))
+        listed.discard("refs/heads/main")
         if listed != released:
             sys.exit(f"{policy['metadata']['name']} trusts {sorted(listed)}, but the released "
                      f"versions are {sorted(released)}")  # fmt: skip
