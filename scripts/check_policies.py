@@ -20,12 +20,13 @@ ROOT = Path(__file__).resolve().parents[1]
 POLICIES = ROOT / "infrastructure/platform/policies"
 HELM = "alpine/helm:4.3.3@sha256:7a67b35df96f2ebc295072d4748a82853224c8ea70eed5aaddc107482d0589ba"
 CLI = "ghcr.io/kyverno/kyverno-cli:v1.20.0"
-REGISTRY = "ghcr.io/kubernetes-internal-dev-platform"
-# Built, scanned and signed by version 1.2.0 of the pipeline.
-SIGNED = f"{REGISTRY}/idp-demo-fastapi-868940@sha256:" \
-    "18be3cc45af65c8343a43fdbabb8e3f943101b8d6e99d8446e0bd4c65d092ce4"  # fmt: skip
+REGISTRY = "ghcr.io/hassanahsan843-pixel"
+# Built, scanned and signed by the platform's pipeline. Anyone may read it, so CI needs no key.
+SIGNED = f"{REGISTRY}/idp-sample-api@sha256:" \
+    "d8202fe1196b6d54014ce1703cff87dc31e69621d44ec795fab79215eaa8fae2"  # fmt: skip
 # Correctly signed, but by somebody else's pipeline.
-FOREIGN = "ghcr.io/stefanprodan/podinfo:6.9.2"
+FOREIGN = "ghcr.io/stefanprodan/podinfo@sha256:" \
+    "cab90e04829cdae73199a8402882a4e3ccaf251b8a0d50bdefede0ab3f6371e7"  # fmt: skip
 NAMESPACE = "demo-dev"
 # The command line tool only knows Kubernetes' own kinds.
 ROUTES = {
@@ -108,7 +109,7 @@ def cases():
         ],
         "allowed-registries": [
             bad("elsewhere", lambda s, c: c.update(image=SIGNED.replace("ghcr.io", "docker.io"))),
-            bad("lookalike", lambda s, c: c.update(image=SIGNED.replace("-platform/", "-platf/"))),
+            bad("lookalike", lambda s, c: c.update(image=SIGNED.replace("pixel/", "pixels/"))),
             bad("tag", lambda s, c: c.update(image=f"{REGISTRY}/idp-demo:latest")),
         ],
     }  # fmt: skip
@@ -181,11 +182,11 @@ def main():
             (place / name).write_text((POLICIES / name).read_text("utf-8"), "utf-8")
         (place / "resources.yaml").write_text(yaml.safe_dump_all(unique.values()), "utf-8")
         cluster = {"apiVersion": "cli.kyverno.io/v1alpha1", "kind": "ClusterResource",
-                   "metadata": {"name": "c"}, "spec": {"crds": ["routes.yaml"], "resources": [
+                   "metadata": {"name": "c"}, "spec": {"crds": ["definition.yaml"], "resources": [
                        {"apiVersion": "v1", "kind": "Namespace",
                         "metadata": {"name": NAMESPACE, "labels": labels}}]}}  # fmt: skip
         (place / "values.yaml").write_text(json.dumps(values), "utf-8")
-        (place / "routes.yaml").write_text(json.dumps(ROUTES), "utf-8")
+        (place / "definition.yaml").write_text(json.dumps(ROUTES), "utf-8")
         (place / "cluster.yaml").write_text(json.dumps(cluster), "utf-8")
         (place / "kyverno-test.yaml").write_text(json.dumps(test), "utf-8")
         place.chmod(0o755)
