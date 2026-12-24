@@ -142,8 +142,8 @@ def outage(lane, slo, kind):
 
 def close(lane, incident, severity):
     lane.expect(200, "POST", f"{incident}/transition", {"state": "resolved"})
-    status, reply = lane.person.call("POST", f"{incident}/transition", {"state": "closed"})
-    if severity <= 2:
+    if severity <= 2:  # a lesser one may be closed without a report
+        status, reply = lane.person.call("POST", f"{incident}/transition", {"state": "closed"})
         note("a serious incident needs its report", status in (409, 422), f"{status} {reply}")
     text = lane.expect(200, "GET", f"{incident}/report")["text"]
     status, reply = lane.person.call("PUT", f"{incident}/report", {"text": text})
