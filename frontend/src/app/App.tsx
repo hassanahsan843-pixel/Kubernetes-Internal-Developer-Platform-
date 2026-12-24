@@ -15,6 +15,7 @@ import { NewObjective, ObjectiveDetails, Objectives } from "../features/Objectiv
 import { Login } from "../features/Login";
 import { PipelineRun, Pipelines } from "../features/Pipelines";
 import { RegisterApplication } from "../features/RegisterApplication";
+import { NewException, Security } from "../features/Security";
 import { Settings } from "../features/Settings";
 import { TeamPage, Teams } from "../features/Teams";
 import { Templates } from "../features/Templates";
@@ -24,7 +25,7 @@ import { useMutation } from "@tanstack/react-query";
 
 const TITLES: [string, string][] = [
   ["/applications", "Applications"], ["/teams", "Teams"], ["/audit", "Audit log"],
-  ["/pipelines", "Pipelines"], ["/deployments", "Deployments"], ["/environments", "Environments"], ["/infrastructure", "Infrastructure"], ["/monitoring", "Monitoring"], ["/objectives", "Objectives"], ["/incidents", "Incidents"], ["/services", "Resources"], ["/templates", "Templates"], ["/creations", "Create a service"], ["/settings", "Settings"], ["/login", "Sign in"], ["/", "Overview"],
+  ["/pipelines", "Pipelines"], ["/deployments", "Deployments"], ["/environments", "Environments"], ["/infrastructure", "Infrastructure"], ["/monitoring", "Monitoring"], ["/objectives", "Objectives"], ["/incidents", "Incidents"], ["/security", "Security"], ["/services", "Resources"], ["/templates", "Templates"], ["/creations", "Create a service"], ["/settings", "Settings"], ["/login", "Sign in"], ["/", "Overview"],
 ];
 
 export function App() {
@@ -62,6 +63,7 @@ function Shell({ me }: { me: Me }) {
     ["/monitoring", "Monitoring", can(me, "catalog.read")],
     ["/objectives", "Objectives", can(me, "catalog.read")],
     ["/incidents", "Incidents", can(me, "catalog.read")],
+    ["/security", "Security", can(me, "catalog.read")],
     ["/infrastructure", "Infrastructure", can(me, "catalog.read")],
     ["/templates", "Templates", can(me, "catalog.read")],
     ["/teams", "Teams", can(me, "catalog.read")],
@@ -120,6 +122,8 @@ function Shell({ me }: { me: Me }) {
               <Route path="/incidents" element={<Incidents me={me} />} />
               <Route path="/incidents/new" element={<NewIncident />} />
               <Route path="/incidents/:id" element={<IncidentDetails />} />
+              <Route path="/security" element={<Security me={me} />} />
+              <Route path="/security/exceptions/new" element={<NewException />} />
               <Route path="/infrastructure" element={<Infrastructure me={me} />} />
               <Route path="/infrastructure/new" element={<NewInfrastructure />} />
               <Route path="/infrastructure/requests/:id" element={<InfrastructureRequest />} />
