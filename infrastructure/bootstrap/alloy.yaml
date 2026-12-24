@@ -31,7 +31,9 @@ alloy:
           listen_address = "0.0.0.0"
           listen_port    = 3100
         }
-        forward_to = [loki.process.clean.receiver]
+        // The time when it was printed, not the time when it arrived here.
+        use_incoming_timestamp = true
+        forward_to             = [loki.process.clean.receiver]
       }
 
       loki.source.kubernetes_events "cluster" {
