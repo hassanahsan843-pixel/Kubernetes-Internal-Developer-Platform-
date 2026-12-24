@@ -151,8 +151,8 @@ def main():
     if offline:
         files.remove("images.yaml")
     results = [
-        {"policy": policy, "kind": item["kind"], "resources": [f"{NAMESPACE}/{item['metadata']['name']}"],
-         "result": result, f"is{known[policy]}": True}
+        {"policy": policy, "kind": item["kind"], "result": result, f"is{known[policy]}": True,
+         "resources": [f"{NAMESPACE}/{item['metadata']['name']}"]}
         for policy, item, result in found
     ]  # fmt: skip
     unique = {(i["kind"], i["metadata"]["name"]): i for _, i, _ in found}
