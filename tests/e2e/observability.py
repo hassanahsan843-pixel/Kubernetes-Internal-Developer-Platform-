@@ -126,8 +126,8 @@ def everything(start):
 def leaked(lane):
     start, mark, values = datetime.now(UTC) - timedelta(seconds=5), random(12), made_up()
     namespace = f"{lane.name}-{lane.environment}"
-    trace_id = kube("exec", "-n", namespace, pod(lane), "-c", "app", "--", "/srv/.venv/bin/python", "-c",
-                    planted(values, mark)).strip()  # fmt: skip
+    trace_id = kube("exec", "-n", namespace, pod(lane), "-c", "app", "--",
+                    "/srv/.venv/bin/python", "-c", planted(values, mark)).strip()  # fmt: skip
     # A visitor who puts a secret into an address of the platform.
     visitor = f"ghp_{random(36)}"
     lane.person.call("GET", f"/applications?q={visitor}")

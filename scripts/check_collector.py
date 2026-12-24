@@ -67,7 +67,8 @@ def feed(values):
     lines = [*print_lines(values, "MARK"), harmless]
     send(3100, "/loki/api/v1/push", {"streams": [{
         "stream": {"namespace": "shop-api-dev", "container": "app", "pod": "p"},
-        "values": [[str(PRINTED * 10**9 + i), line] for i, line in enumerate("\n".join(lines).split("\n"))],
+        "values": [[str(PRINTED * 10**9 + i), line]
+                   for i, line in enumerate("\n".join(lines).split("\n"))],
     }]})  # fmt: skip
     span = {
         "traceId": TRACE, "spanId": "cd" * 8, "name": "planted", "kind": 1,
