@@ -50,7 +50,7 @@ def rendered(workload="web"):
 
 def named(item, name):
     item = copy.deepcopy(item)
-    item["metadata"] |= {"name": name, "namespace": NAMESPACE}
+    item["metadata"] = item.get("metadata", {}) | {"name": name, "namespace": NAMESPACE}
     return item
 
 
