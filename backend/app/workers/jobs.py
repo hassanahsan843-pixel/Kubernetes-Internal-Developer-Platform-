@@ -244,6 +244,14 @@ def publish_rules(place_id: str) -> None:
     reliability.publish(uuid.UUID(place_id))
 
 
+@jobs.task(name="slo.renew", queueing_lock="slo-renew")
+def renew_rules() -> None:
+    """After an update of the platform the same objectives may give better rules."""
+    with Session(get_engine()) as session, session.begin():
+        for place in reliability.with_objectives(session):
+            enqueue_rules(session, place)
+
+
 @jobs.periodic(cron="*/5 * * * *")
 @jobs.task(name="slo.measure", queueing_lock="slo-measure")
 def measure_objectives(timestamp: int) -> None:

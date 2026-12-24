@@ -76,6 +76,11 @@ def publish(place_id: uuid.UUID, github=GitHub) -> None:
         )  # fmt: skip
 
 
+def with_objectives(session: Session) -> list[uuid.UUID]:
+    query = select(Slo.service_environment_id).where(Slo.archived_at.is_(None))
+    return list(session.scalars(query.distinct()))
+
+
 def unpublished(session: Session) -> list[uuid.UUID]:
     query = select(Slo.service_environment_id).where(Slo.published_at.is_(None))
     return list(session.scalars(query.distinct()))
