@@ -306,8 +306,11 @@ def test_one_outage_is_one_incident_with_the_release_behind_it(live, prom):
     assert kinds.count("alert") == 3 and kinds.count("deployment") == 1
 
 
-def test_an_incident_recovers_when_the_alerts_stay_away(live, prom, db):
+@pytest.mark.parametrize("together", [False, True])
+def test_an_incident_recovers_when_the_alerts_stay_away(live, prom, db, together):
     prom.fire(live.place.namespace, "fast")
+    if together:  # a short total outage also spoils the last three days
+        prom.fire(live.place.namespace, "slow")
     service.detect(prom.client)
     prom.down = True
     service.detect(prom.client)  # silence of the monitoring is not recovery
@@ -323,6 +326,18 @@ def test_an_incident_recovers_when_the_alerts_stay_away(live, prom, db):
     service.detect(prom.client)
     seen = the_incident(live)
     assert seen["recovered_at"] and seen["firing"] == [] and seen["state"] == "detected"
+
+
+def test_a_slow_leak_lasts_as_long_as_its_own_alert(live, prom):
+    prom.fire(live.place.namespace, "slow")
+    for _ in range(2):
+        service.detect(prom.client)
+        assert the_incident(live)["firing"] == ["slow availability"]
+    prom.fire(live.place.namespace, "fast")  # it became worse
+    service.detect(prom.client)
+    seen = the_incident(live)
+    assert seen["firing"] == ["fast availability"]
+    assert "No longer firing" not in str(seen["events"])
 
 
 def move(client, seen, state, **more):
