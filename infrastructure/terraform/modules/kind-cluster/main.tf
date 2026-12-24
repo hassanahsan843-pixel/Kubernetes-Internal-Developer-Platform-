@@ -66,10 +66,11 @@ resource "kind_cluster" "this" {
 
     node {
       role = "control-plane"
-      # Without this the API server keeps over 1 GB that it does not use.
+      # Stops the API server from taking the whole node. It really needs about 600 MB. A limit
+      # below that makes it clean its memory without a pause and use several processor cores.
       kubeadm_config_patches = [yamlencode({
         kind      = "ClusterConfiguration"
-        apiServer = { extraEnvs = [{ name = "GOMEMLIMIT", value = "500MiB" }] }
+        apiServer = { extraEnvs = [{ name = "GOMEMLIMIT", value = "1200MiB" }] }
       })]
       extra_port_mappings {
         container_port = 30080
