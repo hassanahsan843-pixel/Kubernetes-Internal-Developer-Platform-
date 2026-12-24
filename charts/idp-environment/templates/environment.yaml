@@ -57,3 +57,16 @@ spec:
     - to:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: data-{{ .Values.environment }}}}
           podSelector: {matchLabels: {idp/service: {{ .Values.service }}}}
+---
+# Where the service sends its traces. The collector notes who sent them.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: allow-telemetry, namespace: {{ $namespace }}}
+spec:
+  podSelector: {matchLabels: {app: {{ .Values.service }}}}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}
+          podSelector: {matchLabels: {app.kubernetes.io/instance: alloy}}
+      ports: [{port: 4318, protocol: TCP}]

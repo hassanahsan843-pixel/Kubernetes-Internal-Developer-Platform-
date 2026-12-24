@@ -4,6 +4,7 @@ version = "0.1.0"
 requires-python = "==3.14.*"
 dependencies = [
   "alembic", "copier==9.19.1", "cryptography", "fastapi", "httpx", "joserfc", "procrastinate>=3.12",
+  "opentelemetry-exporter-otlp-proto-http>=1.46", "opentelemetry-sdk>=1.46", "prometheus-client",
   "psycopg[binary,pool]", "pydantic-settings", "sqlalchemy>=2.1", "uvicorn",
 ]
 

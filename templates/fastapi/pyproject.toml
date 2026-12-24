@@ -3,7 +3,10 @@
 name = "service"
 version = "0.1.0"
 requires-python = "==3.14.*"
-dependencies = ["fastapi", "uvicorn", "prometheus-client"]
+dependencies = [
+  "fastapi", "uvicorn", "prometheus-client", "opentelemetry-sdk",
+  "opentelemetry-exporter-otlp-proto-http",
+]
 
 [dependency-groups]
 dev = ["pytest", "pytest-cov", "httpx", "ruff"]

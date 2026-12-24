@@ -17,6 +17,7 @@ jobs:
       - run: .venv/bin/ruff format --check scripts tests && .venv/bin/ruff check scripts tests
       - run: .venv/bin/pytest -q tests/unit
       - run: sh scripts/check_charts.sh
+      - run: .venv/bin/python scripts/check_collector.py
       - run: sh scripts/test_terraform.sh
       - name: Chart renders for every service
         run: |

@@ -16,8 +16,10 @@ from app.applications.models import Application
 from app.audit.service import record
 from app.auth.models import LoginSession
 from app.core.config import get_settings
+from app.core.context import correlation_id
 from app.core.db import get_engine
 from app.core.idempotency import StoredResponse
+from app.core.telemetry import CARRIED, origin
 from app.creations.github import GitHubError
 from app.creations.service import advance, fail
 from app.deployments import drift
@@ -42,7 +44,7 @@ def enqueue(session: Session, task, *, delay_seconds: int = 0, **arguments) -> i
     for name in ("creation_id", "upgrade_id", "run_id"):
         if name in arguments:
             options["lock"] = f"{name}:{arguments[name]}"  # never two workers on the same one
-    return task.configure(**options).defer(**arguments)
+    return task.configure(**options).defer(**arguments, **{CARRIED: origin()})
 
 
 def enqueue_once(session: Session, task, name: str, *, delay_seconds: int = 0, **arguments) -> None:
@@ -53,7 +55,7 @@ def enqueue_once(session: Session, task, name: str, *, delay_seconds: int = 0, *
             connection = session.connection().connection.driver_connection
             lock = f"{name}:running"
             task.configure(connection=connection, queueing_lock=name, lock=lock, **later).defer(
-                **arguments
+                **arguments, **{CARRIED: origin()}
             )
     except procrastinate.exceptions.AlreadyEnqueued:
         pass
@@ -150,6 +152,12 @@ def poll_pipelines(timestamp: int) -> None:
             enqueue_once(session, sync_pipelines, f"sync:{service.id}", service_id=str(service.id))
 
 
+def _known_as(name: str) -> None:
+    """Work that a timer picked up again has lost its request. Its log lines stay together."""
+    if not correlation_id.get():
+        correlation_id.set(name)
+
+
 def enqueue_deployment(session: Session, deployment_id: uuid.UUID, delay_seconds: int = 0) -> None:
     enqueue_once(session, advance_deployment, f"deployment:{deployment_id}",
                  delay_seconds=delay_seconds, deployment_id=str(deployment_id))  # fmt: skip
@@ -157,6 +165,7 @@ def enqueue_deployment(session: Session, deployment_id: uuid.UUID, delay_seconds
 
 @jobs.task(name="deployment.advance")
 def advance_deployment(deployment_id: str) -> None:
+    _known_as(f"deployment-{deployment_id}")
     deployment = uuid.UUID(deployment_id)
     try:
         delay = deployments.advance(deployment)
@@ -192,6 +201,7 @@ def enqueue_terraform(session: Session, run_id: uuid.UUID) -> None:
 @jobs.task(name="terraform.run", queue="terraform")
 def run_terraform(run_id: str) -> None:
     """Runs in the Terraform runner, the only process that may change requested resources."""
+    _known_as(f"terraform-{run_id}")
     again = infrastructure.execute(uuid.UUID(run_id))
     if again:
         with Session(get_engine()) as session, session.begin():

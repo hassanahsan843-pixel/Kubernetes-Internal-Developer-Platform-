@@ -20,3 +20,5 @@ gate:
   maxP95Seconds: 0.5
   minRequests: 20
 prometheus: http://prometheus-operated.monitoring:9090
+# Where traces go. Set the variable OTEL_EXPORTER_OTLP_ENDPOINT to "" to send none.
+telemetry: http://alloy.monitoring:4318

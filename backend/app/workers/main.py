@@ -2,7 +2,9 @@ import asyncio
 import sys
 
 import procrastinate
+from prometheus_client import start_http_server
 
+from app.core import telemetry
 from app.core.config import Settings, get_settings
 from app.core.context import configure_logging
 from app.workers.jobs import jobs
@@ -10,6 +12,10 @@ from app.workers.jobs import jobs
 
 async def main(queues: list[str]) -> None:
     configure_logging()
+    ordinary = "default" in queues
+    telemetry.start("idp-worker" if ordinary else "idp-terraform")
+    if ordinary:
+        start_http_server(9100)  # the runner accepts no connections
     settings = get_settings()
     connector = procrastinate.PsycopgConnector(conninfo=settings.database_url.get_secret_value())
     with jobs.replace_connector(connector) as app:
@@ -28,6 +34,7 @@ async def _run(app: procrastinate.App, settings: Settings, queues: list[str]) ->
             shutdown_graceful_timeout=20,
             # Finished jobs are already described in the audit log. Keep failed ones.
             delete_jobs="successful",
+            worker_middleware=[telemetry.around_job],
         )
 
 

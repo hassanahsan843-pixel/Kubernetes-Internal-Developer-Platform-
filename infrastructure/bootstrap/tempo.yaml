@@ -1,0 +1,8 @@
+# Keeps traces for 3 days, in one process and on one disk.
+tempo:
+  retention: 72h
+  reportingEnabled: false
+  receivers: {otlp: {protocols: {grpc: {endpoint: "0.0.0.0:4317"}}}}
+  resources: {requests: {cpu: 50m, memory: 192Mi}, limits: {memory: 640Mi}}
+persistence: {enabled: true, size: 3Gi}
+serviceAccount: {automountServiceAccountToken: false}

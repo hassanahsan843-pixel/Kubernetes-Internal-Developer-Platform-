@@ -26,6 +26,8 @@ x-backend: &backend
     IDP_REGISTRY_TOKEN: ${IDP_REGISTRY_TOKEN:-}
     IDP_GITHUB_WEBHOOK_SECRET: ${IDP_GITHUB_WEBHOOK_SECRET:-}
     IDP_TERRAFORM_ENABLED: ${IDP_TERRAFORM_ENABLED:-false}
+    # The platform's own traces and logs go to the cluster. Without one, nothing is sent.
+    IDP_TELEMETRY_URL: ${IDP_TELEMETRY_URL:-http://host.docker.internal:28080}
 
 services:
   postgres:
@@ -94,6 +96,7 @@ services:
   worker:
     <<: *backend
     command: [python, -m, app.workers.main]
+    ports: ["127.0.0.1:28001:9100"]  # numbers for Prometheus
     mem_limit: 512m
     restart: unless-stopped
     stop_grace_period: 25s
@@ -119,6 +122,7 @@ services:
       IDP_CLUSTER_URL: ${IDP_CLUSTER_URL:-}
       IDP_CLUSTER_CA: ${IDP_CLUSTER_CA:-}
       IDP_TERRAFORM_ENABLED: ${IDP_TERRAFORM_ENABLED:-false}
+      IDP_TELEMETRY_URL: ${IDP_TELEMETRY_URL:-http://host.docker.internal:28080}
       IDP_TERRAFORM_CLUSTER_TOKEN: ${IDP_TERRAFORM_CLUSTER_TOKEN:-}
       IDP_TERRAFORM_STATE_URL: postgres://idp_requests:${IDP_TERRAFORM_REQUESTS_PASSWORD:-}@postgres:5432/terraform_requests?sslmode=disable
     volumes: ["terraform-plans:/var/lib/idp-terraform"]

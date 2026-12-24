@@ -91,6 +91,78 @@ spec:
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: Application
+metadata: {name: loki, namespace: argocd, annotations: {argocd.argoproj.io/sync-wave: "1"}}
+spec:
+  project: default
+  destination: {server: "https://kubernetes.default.svc", namespace: monitoring}
+  sources:
+    - repoURL: https://grafana-community.github.io/helm-charts
+      chart: loki
+      targetRevision: 22.6.1
+      helm: {releaseName: loki, valueFiles: [$settings/infrastructure/bootstrap/loki.yaml]}
+    - {repoURL: "https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-.git", targetRevision: main, ref: settings}
+  syncPolicy:
+    automated: {selfHeal: true, prune: true}
+    # A fresh cluster downloads everything first, so keep trying.
+    retry: {limit: -1, backoff: {duration: 10s, factor: 2, maxDuration: 1m}}
+    syncOptions: [CreateNamespace=true, ServerSideApply=true]
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: tempo, namespace: argocd, annotations: {argocd.argoproj.io/sync-wave: "1"}}
+spec:
+  project: default
+  destination: {server: "https://kubernetes.default.svc", namespace: monitoring}
+  sources:
+    - repoURL: https://grafana-community.github.io/helm-charts
+      chart: tempo
+      targetRevision: 3.2.2
+      helm: {releaseName: tempo, valueFiles: [$settings/infrastructure/bootstrap/tempo.yaml]}
+    - {repoURL: "https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-.git", targetRevision: main, ref: settings}
+  syncPolicy:
+    automated: {selfHeal: true, prune: true}
+    # A fresh cluster downloads everything first, so keep trying.
+    retry: {limit: -1, backoff: {duration: 10s, factor: 2, maxDuration: 1m}}
+    syncOptions: [CreateNamespace=true, ServerSideApply=true]
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: alloy, namespace: argocd, annotations: {argocd.argoproj.io/sync-wave: "1"}}
+spec:
+  project: default
+  destination: {server: "https://kubernetes.default.svc", namespace: monitoring}
+  sources:
+    - repoURL: https://grafana.github.io/helm-charts
+      chart: alloy
+      targetRevision: 1.17.0
+      helm: {releaseName: alloy, valueFiles: [$settings/infrastructure/bootstrap/alloy.yaml]}
+    - {repoURL: "https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-.git", targetRevision: main, ref: settings}
+  syncPolicy:
+    automated: {selfHeal: true, prune: true}
+    # A fresh cluster downloads everything first, so keep trying.
+    retry: {limit: -1, backoff: {duration: 10s, factor: 2, maxDuration: 1m}}
+    syncOptions: [CreateNamespace=true, ServerSideApply=true]
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: alloy-logs, namespace: argocd, annotations: {argocd.argoproj.io/sync-wave: "1"}}
+spec:
+  project: default
+  destination: {server: "https://kubernetes.default.svc", namespace: monitoring}
+  sources:
+    - repoURL: https://grafana.github.io/helm-charts
+      chart: alloy
+      targetRevision: 1.17.0
+      helm: {releaseName: alloy-logs, valueFiles: [$settings/infrastructure/bootstrap/alloy-logs.yaml]}
+    - {repoURL: "https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-.git", targetRevision: main, ref: settings}
+  syncPolicy:
+    automated: {selfHeal: true, prune: true}
+    # A fresh cluster downloads everything first, so keep trying.
+    retry: {limit: -1, backoff: {duration: 10s, factor: 2, maxDuration: 1m}}
+    syncOptions: [CreateNamespace=true, ServerSideApply=true]
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
 metadata: {name: settings, namespace: argocd, annotations: {argocd.argoproj.io/sync-wave: "1"}}
 spec:
   project: default

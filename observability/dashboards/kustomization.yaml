@@ -2,5 +2,5 @@
 configMapGenerator:
   - name: dashboard-services
     namespace: monitoring
-    files: [service-overview.json]
+    files: [service-overview.json, deployment-comparison.json, cluster-capacity.json, platform-health.json]
     options: {disableNameSuffixHash: true, labels: {grafana_dashboard: "1"}}

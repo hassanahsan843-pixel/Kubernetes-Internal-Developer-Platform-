@@ -1,0 +1,11 @@
+# Where the platform itself sends its logs and traces, because it runs outside the cluster.
+# Services in the cluster use another port, on which the sender's address is checked.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: telemetry, namespace: monitoring}
+spec:
+  parentRefs: [{name: idp, namespace: envoy-gateway-system}]
+  hostnames: [telemetry.idp.localhost]
+  rules:
+    - matches: [{path: {type: PathPrefix, value: /v1/}, method: POST}]
+      backendRefs: [{name: alloy, port: 4319}]

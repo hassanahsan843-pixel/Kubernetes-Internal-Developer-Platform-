@@ -31,11 +31,12 @@ metadata: {name: platform-reader}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: platform-reader}
 subjects: [{kind: ServiceAccount, name: platform-reader, namespace: idp-system}]
 ---
-# Lets the platform ask Prometheus about a release, through the cluster's own API.
+# Lets the platform ask for metrics, logs and traces through the cluster's own API. It decides
+# who may see which.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata: {name: platform-reader, namespace: monitoring}
-rules: [{apiGroups: [""], resources: [services/proxy], resourceNames: ["prometheus-operated:9090"], verbs: [get]}]
+rules: [{apiGroups: [""], resources: [services/proxy], resourceNames: ["prometheus-operated:9090", "loki:3100", "tempo:3200"], verbs: [get]}]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

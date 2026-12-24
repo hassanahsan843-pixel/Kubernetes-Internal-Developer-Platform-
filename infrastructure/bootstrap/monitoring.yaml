@@ -1,4 +1,4 @@
-# M1 needs Prometheus and Grafana only. Alerting arrives with G8.
+# Prometheus and Grafana. Alerting arrives with G8.
 alertmanager: {enabled: false}
 nodeExporter: {enabled: false}
 defaultRules: {create: false}
@@ -8,14 +8,41 @@ kubeEtcd: {enabled: false}
 kubeProxy: {enabled: false}
 prometheus:
   prometheusSpec:
-    retention: 3d
-    retentionSize: 2GB
+    retention: 15d
+    retentionSize: 4GB
+    storageSpec:
+      volumeClaimTemplate:
+        spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 5Gi}}}
+    # Keeps the trace that belongs to a failed or slow request next to the numbers.
+    enableFeatures: [exemplar-storage]
     scrapeInterval: 15s
     podMonitorSelectorNilUsesHelmValues: false
     serviceMonitorSelectorNilUsesHelmValues: false
+    scrapeConfigSelectorNilUsesHelmValues: false
     resources: {requests: {cpu: 100m, memory: 300Mi}, limits: {memory: 800Mi}}
 grafana:
   defaultDashboardsEnabled: false
+  sidecar:
+    datasources: {exemplarTraceIdDestinations: {datasourceUid: tempo, traceIdLabelName: trace_id}}
+  additionalDataSources:
+    - name: Loki
+      uid: loki
+      type: loki
+      url: http://loki.monitoring:3100
+      jsonData:
+        derivedFields:
+          - {name: Trace, matcherType: label, matcherRegex: trace_id, datasourceUid: tempo, url: "$${__value.raw}"}
+    - name: Tempo
+      uid: tempo
+      type: tempo
+      url: http://tempo.monitoring:3200
+      jsonData:
+        tracesToLogsV2:
+          datasourceUid: loki
+          spanStartTimeShift: "-1m"
+          spanEndTimeShift: "1m"
+          customQuery: true
+          query: '{namespace="$${__span.tags["k8s.namespace.name"]}"} | trace_id="$${__trace.traceId}"'
   # Read-only without a login. The gateway only listens on 127.0.0.1.
   grafana.ini:
     auth.anonymous: {enabled: true, org_role: Viewer}

@@ -2,16 +2,18 @@
 
 import hashlib
 import json
+import logging
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import BigInteger, Identity, String, func, select
+from sqlalchemy import BigInteger, Identity, String, event, func, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, Session, mapped_column
 
 from app.core.context import correlation_id
 from app.core.db import Base
 
+log = logging.getLogger("audit")
 GENESIS = "0" * 64
 _LOCK = 7_301_001  # advisory lock that keeps the chain in order
 
@@ -61,6 +63,12 @@ def record(session: Session, actor, action: str, target_type: str, target_id, *,
     entry.hash = _digest(entry)
     session.add(entry)
     session.flush()
+    # A copy outside the database, written only if the change was really saved. With its hash,
+    # an entry that somebody later removes or edits here can still be found there.
+    fields = {"seq": entry.seq, "actor": entry.actor, "action": action, "target": target_type,
+              "target_id": entry.target_id, "hash": entry.hash}  # fmt: skip
+    event.listen(session, "after_commit", lambda _: log.info("audit", extra={"fields": fields}),
+                 once=True)  # fmt: skip
 
 
 def verify(session: Session) -> dict:

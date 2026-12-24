@@ -1,0 +1,9 @@
+# Reads the numbers of the platform itself, which runs next to the cluster on this machine.
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: ScrapeConfig
+metadata: {name: platform, namespace: monitoring}
+spec:
+  metricsPath: /metrics
+  scrapeInterval: 15s
+  staticConfigs:
+    - {targets: ["host.docker.internal:28000", "host.docker.internal:28001"], labels: {app: idp-platform}}

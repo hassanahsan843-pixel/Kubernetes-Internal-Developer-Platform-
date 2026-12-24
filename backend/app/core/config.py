@@ -37,6 +37,8 @@ class Settings(BaseSettings):
     terraform_cli_config: str = "/srv/terraform/terraform.rc"
     terraform_modules: str = "/srv/terraform/modules"
     terraform_plans: str = "/var/lib/idp-terraform"
+    telemetry_url: str = ""  # the collector for the platform's own traces and logs
+    telemetry_host: str = "telemetry.idp.localhost"  # its name at the gateway
     gateway_url: str = "http://host.docker.internal:28080"  # where visitors' requests arrive
     # The charts at one exact commit. Changing it is a reviewed change to this file.
     chart_commit: str = "abc7305683808c27c3b13c368b75ae808c716e15"

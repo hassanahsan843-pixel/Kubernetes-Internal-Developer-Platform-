@@ -1,3 +1,5 @@
+import json
+import logging
 import threading
 import time
 import urllib.error
@@ -5,6 +7,7 @@ import urllib.request
 
 import pytest
 
+from app import telemetry
 from app.main import STUCK_SECONDS, Worker, serve
 
 
@@ -54,3 +57,24 @@ def test_a_failure_does_not_stop_the_worker():
     thread.join(5)
     assert not thread.is_alive()
     assert len(calls) == 2
+
+
+def test_a_failure_leads_from_the_metric_to_the_log(running, caplog):
+    telemetry.start()
+    caplog.handler.setFormatter(telemetry.JsonFormatter())
+    logging.getLogger("worker").addHandler(caplog.handler)
+    seen = []
+
+    def work():
+        seen.append(telemetry.trace_id())
+        raise RuntimeError("boom")
+
+    Worker(work).run_once()
+    logging.getLogger("worker").removeHandler(caplog.handler)
+    line = json.loads(caplog.text.splitlines()[0])
+    assert line["trace_id"] == seen[0] and "boom" in line["exception"]
+    request = urllib.request.Request(
+        f"{running[1]}/metrics", headers={"Accept": "application/openmetrics-text; version=1.0.0"}
+    )
+    with urllib.request.urlopen(request, timeout=5) as response:
+        assert f'trace_id="{seen[0]}"' in response.read().decode()

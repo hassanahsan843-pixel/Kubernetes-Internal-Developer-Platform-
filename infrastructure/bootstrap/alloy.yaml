@@ -1,0 +1,254 @@
+# The collector. All logs, traces and cluster events pass through it. It removes secrets,
+# decides which service something came from, and keeps every trace with an error.
+fullnameOverride: alloy
+controller: {type: deployment, replicas: 1}
+configReloader: {enabled: false}
+crds: {create: false}
+rbac:
+  rules: [{apiGroups: [""], resources: [pods, namespaces], verbs: [get, list, watch]}]
+  clusterRules: [{apiGroups: [""], resources: [events], verbs: [get, list, watch]}]
+alloy:
+  enableReporting: false
+  resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 384Mi}}
+  extraPorts:
+    - {name: logs, port: 3100, targetPort: 3100, protocol: TCP}
+    - {name: otlp, port: 4318, targetPort: 4318, protocol: TCP}
+    - {name: otlp-platform, port: 4319, targetPort: 4319, protocol: TCP}
+  extraEnv:
+    # What a secret looks like by itself, and what stands in front of one. Without quotes or
+    # backslashes, because they are used inside two other languages below.
+    - name: TOKEN
+      value: "gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|glpat-[A-Za-z0-9_-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9_-]{20,}|A[KS]IA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{8,}[.][A-Za-z0-9_-]{8,}[.][A-Za-z0-9_-]{8,}|-----BEGIN[A-Z ]*PRIVATE KEY-----[-A-Za-z0-9+/=[:space:]]*"
+    - name: BEFORE
+      value: "(?i:password|passwd|secret|api[-_]?key|access[-_]?key|private[-_]?key|token|authorization)[^A-Za-z0-9:=]{0,4}[:=][^A-Za-z0-9]{0,4}(?i:(?:bearer|basic)[[:space:]]+)?|://[^:/@[:space:]]*:"
+    - name: VALUE
+      value: "[-A-Za-z0-9._~+/=!#%^*]{4,}"
+  configMap:
+    content: |
+      // --- Logs ---
+      loki.source.api "nodes" {
+        http {
+          listen_address = "0.0.0.0"
+          listen_port    = 3100
+        }
+        forward_to = [loki.process.clean.receiver]
+      }
+
+      loki.source.kubernetes_events "cluster" {
+        job_name   = "events"
+        log_format = "json"
+        forward_to = [loki.process.events.receiver]
+      }
+
+      loki.process "events" {
+        stage.label_drop {
+          values = ["instance"]
+        }
+        forward_to = [loki.process.clean.receiver]
+      }
+
+      loki.process "clean" {
+        stage.replace {
+          expression = "(" + sys.env("TOKEN") + ")"
+          replace    = "[removed]"
+        }
+        stage.replace {
+          expression = "(?:" + sys.env("BEFORE") + ")(" + sys.env("VALUE") + ")"
+          replace    = "[removed]"
+        }
+        // The body of a key that was printed over several lines.
+        stage.replace {
+          expression = "^([A-Za-z0-9+/]{64})$"
+          replace    = "[removed]"
+        }
+        stage.json {
+          expressions = { level = "level", trace_id = "trace_id", version = "version" }
+        }
+        stage.template {
+          source   = "level"
+          template = "{{ "{{ ToLower .Value }}" }}"
+        }
+        stage.labels {
+          values = { level = "" }
+        }
+        // One value for each request would make an index entry for each request.
+        stage.structured_metadata {
+          values = { trace_id = "", version = "", pod = "" }
+        }
+        stage.label_drop {
+          values = ["pod"]
+        }
+        // One noisy service must not push out everybody else.
+        stage.limit {
+          rate          = 200
+          burst         = 2000
+          drop          = true
+          by_label_name = "namespace"
+        }
+        forward_to = [loki.write.store.receiver]
+      }
+
+      loki.write "store" {
+        endpoint {
+          url = "http://loki.monitoring:3100/loki/api/v1/push"
+        }
+      }
+
+      // --- Traces from services in the cluster ---
+      otelcol.receiver.otlp "services" {
+        http {
+          endpoint = "0.0.0.0:4318"
+        }
+        output {
+          traces = [otelcol.processor.k8sattributes.services.input]
+        }
+      }
+
+      // The sender's address decides whose trace it is. What a service says about itself is
+      // overwritten, so none can write into another one's traces.
+      otelcol.processor.k8sattributes "services" {
+        extract {
+          metadata = ["k8s.namespace.name", "k8s.pod.name"]
+          label {
+            from     = "pod"
+            key      = "app"
+            tag_name = "service.name"
+          }
+        }
+        pod_association {
+          source {
+            from = "connection"
+          }
+        }
+        output {
+          traces = [otelcol.processor.transform.services.input]
+        }
+      }
+
+      otelcol.processor.transform "services" {
+        error_mode = "ignore"
+        trace_statements {
+          context    = "resource"
+          statements = [
+            `set(attributes["service.name"], "unknown") where attributes["k8s.namespace.name"] == nil`,
+            `set(attributes["deployment.environment.name"], attributes["k8s.namespace.name"])`,
+            `replace_pattern(attributes["deployment.environment.name"], "^.*-(dev|staging|production)$", "$1")`,
+          ]
+        }
+        output {
+          traces = [otelcol.processor.transform.clean.input]
+        }
+      }
+
+      // --- The platform itself, which runs outside the cluster ---
+      otelcol.receiver.otlp "platform" {
+        http {
+          endpoint = "0.0.0.0:4319"
+        }
+        output {
+          logs   = [otelcol.processor.transform.platform.input]
+          traces = [otelcol.processor.transform.platform.input]
+        }
+      }
+
+      otelcol.processor.transform "platform" {
+        error_mode = "ignore"
+        trace_statements {
+          context    = "resource"
+          statements = [
+            `set(attributes["service.namespace"], "idp-platform")`,
+            `set(attributes["deployment.environment.name"], "platform")`,
+            `set(attributes["service.name"], "idp-platform") where not IsMatch(attributes["service.name"], "^idp-(api|worker|terraform)$")`,
+          ]
+        }
+        log_statements {
+          context    = "resource"
+          statements = [
+            `set(attributes["namespace"], "idp-platform")`,
+            `set(attributes["container"], attributes["service.name"])`,
+            `set(attributes["loki.resource.labels"], "namespace, container")`,
+          ]
+        }
+        log_statements {
+          context    = "log"
+          statements = [`set(attributes["loki.format"], "raw")`]
+        }
+        output {
+          logs   = [otelcol.exporter.loki.platform.input]
+          traces = [otelcol.processor.transform.clean.input]
+        }
+      }
+
+      otelcol.exporter.loki "platform" {
+        forward_to = [loki.process.clean.receiver]
+      }
+
+      // --- All traces ---
+      otelcol.processor.transform "clean" {
+        error_mode = "propagate"
+        trace_statements {
+          context    = "span"
+          statements = [
+            `delete_matching_keys(attributes, "^(url[.]query|url[.]full|http[.]url|http[.]target|http[.]request[.]header[.].*|db[.]query[.]parameter.*)$")`,
+            `replace_all_patterns(attributes, "value", "` + sys.env("TOKEN") + `", "[removed]")`,
+            `replace_all_patterns(attributes, "value", "(` + sys.env("BEFORE") + `)` + sys.env("VALUE") + `", "$1[removed]")`,
+            `replace_pattern(status.message, "` + sys.env("TOKEN") + `", "[removed]")`,
+            `replace_pattern(status.message, "(` + sys.env("BEFORE") + `)` + sys.env("VALUE") + `", "$1[removed]")`,
+          ]
+        }
+        trace_statements {
+          context    = "spanevent"
+          statements = [
+            `replace_all_patterns(attributes, "value", "` + sys.env("TOKEN") + `", "[removed]")`,
+            `replace_all_patterns(attributes, "value", "(` + sys.env("BEFORE") + `)` + sys.env("VALUE") + `", "$1[removed]")`,
+          ]
+        }
+        output {
+          traces = [otelcol.processor.tail_sampling.keep.input]
+        }
+      }
+
+      otelcol.processor.tail_sampling "keep" {
+        decision_wait = "5s"
+        num_traces    = 20000
+        policy {
+          name = "errors"
+          type = "status_code"
+          status_code {
+            status_codes = ["ERROR"]
+          }
+        }
+        policy {
+          name = "slow"
+          type = "latency"
+          latency {
+            threshold_ms = 500
+          }
+        }
+        policy {
+          name = "some-of-the-rest"
+          type = "probabilistic"
+          probabilistic {
+            sampling_percentage = 20
+          }
+        }
+        output {
+          traces = [otelcol.processor.batch.traces.input]
+        }
+      }
+
+      otelcol.processor.batch "traces" {
+        timeout = "1s"
+        output {
+          traces = [otelcol.exporter.otlp.tempo.input]
+        }
+      }
+
+      otelcol.exporter.otlp "tempo" {
+        client {
+          endpoint = "tempo.monitoring:4317"
+          tls {
+            insecure = true
+          }
+        }
+      }

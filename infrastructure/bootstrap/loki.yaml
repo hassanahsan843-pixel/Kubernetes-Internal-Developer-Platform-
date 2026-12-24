@@ -1,0 +1,29 @@
+# Keeps logs for 7 days, in one process and on one disk.
+deploymentMode: Monolithic
+loki:
+  auth_enabled: false
+  commonConfig: {replication_factor: 1}
+  storage: {type: filesystem}
+  schemaConfig:
+    configs: [{from: "2026-12-01", store: tsdb, object_store: filesystem, schema: v13, index: {prefix: index_, period: 24h}}]
+  limits_config:
+    retention_period: 168h
+    allow_structured_metadata: true
+    ingestion_rate_mb: 8
+    max_query_length: 169h
+    reject_old_samples_max_age: 24h
+  compactor: {retention_enabled: true, delete_request_store: filesystem}
+  analytics: {reporting_enabled: false}
+singleBinary:
+  replicas: 1
+  persistence: {size: 5Gi}
+  resources: {requests: {cpu: 50m, memory: 192Mi}, limits: {memory: 512Mi}}
+read: {replicas: 0}
+write: {replicas: 0}
+backend: {replicas: 0}
+gateway: {enabled: false}
+lokiCanary: {enabled: false}
+test: {enabled: false}
+chunksCache: {enabled: false}
+resultsCache: {enabled: false}
+sidecar: {rules: {enabled: false}}

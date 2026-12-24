@@ -148,7 +148,8 @@
         {
           "refId": "A",
           "expr": "histogram_quantile(0.95, sum by (le, rollouts_pod_template_hash) (rate(http_request_duration_seconds_bucket{app=\"$service\"}[30s])))",
-          "legendFormat": "{{rollouts_pod_template_hash}}"
+          "legendFormat": "{{rollouts_pod_template_hash}}",
+          "exemplar": true
         }
       ]
     },
@@ -194,6 +195,37 @@
           "legendFormat": "{{pod}}"
         }
       ]
+    },
+    {
+      "id": 50,
+      "title": "Errors in the logs",
+      "type": "logs",
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 18
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{namespace=~\"$service-(dev|staging|production)\",level=~\"error|critical|fatal\"}",
+          "legendFormat": ""
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "sortOrder": "Descending"
+      }
     }
   ]
 }

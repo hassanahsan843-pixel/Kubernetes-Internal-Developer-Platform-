@@ -44,7 +44,7 @@ const useEnvironments = () => useQuery({ queryKey: ["environments"], queryFn: ()
 const resources = (service: string, environment: string) => ({
   queryKey: ["resources", service, environment],
   queryFn: () => get<Resources>(`/services/${service}/environments/${environment}/resources`),
-  refetchInterval: 10_000,
+  refetchInterval: 5_000, // a change in the cluster must show within 10 seconds
 });
 
 export function Environments() {
@@ -99,7 +99,8 @@ export function ResourceExplorer() {
         <>
           <Title>{data.service} in {environment}</Title>
           <p className="mb-6">
-            <Health data={data} /> · <Link to={`/applications/${data.application_id}`} className="link">Application</Link> · namespace{" "}
+            <Health data={data} /> · <Link to={`/applications/${data.application_id}`} className="link">Application</Link> ·{" "}
+            <Link to={`/services/${id}/environments/${environment}/monitoring`} className="link">Metrics, traces and logs</Link> · namespace{" "}
             <span className="font-mono text-sm">{data.namespace}</span> · seen at {new Date(data.observed_at).toLocaleTimeString()}
           </p>
           <Release service={id} environment={environment} />

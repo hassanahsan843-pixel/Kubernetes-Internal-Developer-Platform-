@@ -1,39 +1,24 @@
-"""Background worker with health probes, metrics and JSON logs."""
+"""Background worker with health probes, metrics, traces and JSON logs."""
 
-import json
 import logging
-import os
 import signal
-import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
+from prometheus_client import Counter, Histogram
+from prometheus_client.exposition import choose_encoder
+from prometheus_client.registry import REGISTRY
 
+from app import telemetry
 from app.work import do_work
 
-VERSION = os.environ.get("APP_VERSION", "dev")
 INTERVAL_SECONDS = 5
 STUCK_SECONDS = 120
 
 RUNS = Counter("worker_runs_total", "Units of work", ["result"])
 DURATION = Histogram("worker_run_duration_seconds", "Duration of one unit of work")
 log = logging.getLogger("worker")
-
-
-class JsonFormatter(logging.Formatter):
-    def format(self, record: logging.LogRecord) -> str:
-        entry = {
-            "time": self.formatTime(record),
-            "level": record.levelname,
-            "service": "{{ service }}",
-            "version": VERSION,
-            "message": record.getMessage(),
-        }
-        if record.exc_info:
-            entry["exception"] = self.formatException(record.exc_info)
-        return json.dumps(entry)
 
 
 class Worker:
@@ -49,13 +34,17 @@ class Worker:
     def run_once(self) -> None:
         self.last_seen = time.monotonic()
         try:
-            with DURATION.time():
-                self.work()
+            with telemetry.tracer.start_as_current_span("work"), DURATION.time():
+                try:
+                    self.work()
+                except Exception:
+                    # The example links this number to the trace and the log line.
+                    RUNS.labels("error").inc(exemplar={"trace_id": telemetry.trace_id()})
+                    log.exception("work failed")
+                    raise  # so the trace shows it too
             RUNS.labels("success").inc()
-        except Exception:
-            # One failure must not stop the worker. The metric makes it visible.
-            RUNS.labels("error").inc()
-            log.exception("work failed")
+        except Exception:  # noqa: S110
+            pass  # one failure must not stop the worker, and it is recorded above
         self.last_seen = time.monotonic()
 
     def run(self) -> None:
@@ -69,7 +58,8 @@ def serve(worker: Worker, port: int = 8080) -> ThreadingHTTPServer:
         def do_GET(self):
             status, kind, body = 404, "application/json", b"{}"
             if self.path == "/metrics":
-                status, kind, body = 200, CONTENT_TYPE_LATEST, generate_latest()
+                encode, kind = choose_encoder(self.headers.get("Accept", ""))
+                status, body = 200, encode(REGISTRY)
             elif self.path in {"/livez", "/readyz", "/startupz"}:
                 status = 200 if worker.alive() else 503
             self.send_response(status)
@@ -87,15 +77,14 @@ def serve(worker: Worker, port: int = 8080) -> ThreadingHTTPServer:
 
 
 def main() -> None:
-    handler = logging.StreamHandler(sys.stdout)
-    handler.setFormatter(JsonFormatter())
-    logging.basicConfig(level=logging.INFO, handlers=[handler], force=True)
+    provider = telemetry.start()
     worker = Worker()
     # Finish the current unit of work before stopping.
     signal.signal(signal.SIGTERM, lambda *_: worker.stopping.set())
     serve(worker)
     log.info("worker started")
     worker.run()
+    provider.shutdown()  # sends the last traces
     log.info("worker stopped")
 
 

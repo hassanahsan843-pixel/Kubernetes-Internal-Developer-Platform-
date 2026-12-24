@@ -24,12 +24,14 @@ spec:
     - name: app
       image: {{ required "image is required" .Values.image }}
       ports: [{name: http, containerPort: 8080}]
-      {{- with .Values.env }}
       env:
-        {{- range $name, $value := . }}
+        {{- $env := .Values.env | default dict }}
+        {{- range $name, $value := $env }}
         - {name: {{ $name }}, value: {{ $value | quote }}}
         {{- end }}
-      {{- end }}
+        {{- if not (hasKey $env "OTEL_EXPORTER_OTLP_ENDPOINT") }}
+        - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: {{ .Values.telemetry | quote }}}
+        {{- end }}
       resources: {{ toJson .Values.resources }}
       securityContext:
         allowPrivilegeEscalation: false

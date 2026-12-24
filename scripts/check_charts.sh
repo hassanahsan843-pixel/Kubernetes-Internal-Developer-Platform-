@@ -46,7 +46,7 @@ for file in /tmp/*.yaml; do echo "---"; cat "$file"; done
 INSIDE
 }
 rendered=$(render)  # stops here if a check fails
-printf '%s\n' "$rendered" | docker run --rm -i ghcr.io/yannh/kubeconform:v0.8.0 -strict -summary \
+printf '%s\n' "$rendered" | docker run --rm -i --user 0 -v idp-schemas://cache ghcr.io/yannh/kubeconform:v0.8.0 -strict -summary -cache //cache \
   -kubernetes-version 1.36.0 -schema-location default -schema-location \
   'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
 echo "PASS charts"

@@ -36,6 +36,7 @@ PUBLIC = {
     "/api/v1/auth/callback",
     "/healthz",
     "/readyz",
+    "/metrics",  # numbers only, and not reachable through the portal
     "/api/v1/webhooks/github",
 }  # checked by signature instead
 
@@ -64,6 +65,7 @@ def test_every_route_declares_a_permission():
     routes = list(_routes(app.routes))
     # Guard against the walk silently finding nothing.
     documented = {(p, m.upper()) for p, ops in app.openapi()["paths"].items() for m in ops}
+    documented.add(("/metrics", "GET"))  # deliberately left out of the API description
     assert {(p, m) for p, r in routes for m in r.methods} == documented
     for path, route in routes:
         declared = [d for d in route.dependant.dependencies if isinstance(d.call, Require)]
@@ -82,7 +84,12 @@ REQUESTS = {
                      ("GET", "/approvals"),
                      ("GET", f"/services/{NOBODY}/environments/dev/deployment"),
                      ("GET", f"/services/{NOBODY}/environments/dev/config"),
-                     ("GET", f"/services/{NOBODY}/environments/dev/resources")],
+                     ("GET", f"/services/{NOBODY}/environments/dev/resources"),
+                     ("GET", "/monitoring?environment=qa"),
+                     ("GET", f"/services/{NOBODY}/environments/dev/metrics"),
+                     ("GET", f"/services/{NOBODY}/environments/dev/traces"),
+                     ("GET", f"/services/{NOBODY}/environments/dev/traces/{'a' * 32}"),
+                     ("GET", f"/services/{NOBODY}/environments/dev/logs")],
     "template.manage": [("POST", f"/templates/{NOBODY}/versions")],
     "catalog.write": [("POST", "/applications"), ("PATCH", f"/applications/{NOBODY}"),
                       ("POST", f"/applications/{NOBODY}/services"),

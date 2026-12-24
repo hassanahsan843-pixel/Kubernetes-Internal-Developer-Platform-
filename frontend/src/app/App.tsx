@@ -9,6 +9,7 @@ import { Dashboard } from "../features/Dashboard";
 import { DeploymentDetails, Deployments } from "../features/Deployments";
 import { Environments, ResourceExplorer } from "../features/Environments";
 import { Infrastructure, InfrastructureRequest, NewInfrastructure } from "../features/Infrastructure";
+import { Monitoring, ServiceMonitoring, TracePage } from "../features/Monitoring";
 import { Login } from "../features/Login";
 import { PipelineRun, Pipelines } from "../features/Pipelines";
 import { RegisterApplication } from "../features/RegisterApplication";
@@ -21,7 +22,7 @@ import { useMutation } from "@tanstack/react-query";
 
 const TITLES: [string, string][] = [
   ["/applications", "Applications"], ["/teams", "Teams"], ["/audit", "Audit log"],
-  ["/pipelines", "Pipelines"], ["/deployments", "Deployments"], ["/environments", "Environments"], ["/infrastructure", "Infrastructure"], ["/services", "Resources"], ["/templates", "Templates"], ["/creations", "Create a service"], ["/settings", "Settings"], ["/login", "Sign in"], ["/", "Overview"],
+  ["/pipelines", "Pipelines"], ["/deployments", "Deployments"], ["/environments", "Environments"], ["/infrastructure", "Infrastructure"], ["/monitoring", "Monitoring"], ["/services", "Resources"], ["/templates", "Templates"], ["/creations", "Create a service"], ["/settings", "Settings"], ["/login", "Sign in"], ["/", "Overview"],
 ];
 
 export function App() {
@@ -56,6 +57,7 @@ function Shell({ me }: { me: Me }) {
     ["/pipelines", "Pipelines", can(me, "catalog.read")],
     ["/deployments", "Deployments", can(me, "catalog.read")],
     ["/environments", "Environments", can(me, "catalog.read")],
+    ["/monitoring", "Monitoring", can(me, "catalog.read")],
     ["/infrastructure", "Infrastructure", can(me, "catalog.read")],
     ["/templates", "Templates", can(me, "catalog.read")],
     ["/teams", "Teams", can(me, "catalog.read")],
@@ -105,6 +107,9 @@ function Shell({ me }: { me: Me }) {
               <Route path="/deployments/:id" element={<DeploymentDetails />} />
               <Route path="/environments" element={<Environments />} />
               <Route path="/services/:id/environments/:environment" element={<ResourceExplorer />} />
+              <Route path="/services/:id/environments/:environment/monitoring" element={<ServiceMonitoring />} />
+              <Route path="/services/:id/environments/:environment/traces/:trace" element={<TracePage />} />
+              <Route path="/monitoring" element={<Monitoring me={me} />} />
               <Route path="/infrastructure" element={<Infrastructure me={me} />} />
               <Route path="/infrastructure/new" element={<NewInfrastructure />} />
               <Route path="/infrastructure/requests/:id" element={<InfrastructureRequest />} />

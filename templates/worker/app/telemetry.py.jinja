@@ -1,0 +1,53 @@
+"""JSON logs and traces. Both carry the same trace ID, so one leads to the other."""
+
+import json
+import logging
+import os
+import sys
+
+from opentelemetry import trace
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.sdk.resources import Resource
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+SERVICE = "{{ service }}"
+VERSION = os.environ.get("APP_VERSION", "dev")
+
+tracer = trace.get_tracer(SERVICE)
+
+
+def trace_id() -> str:
+    context = trace.get_current_span().get_span_context()
+    return trace.format_trace_id(context.trace_id) if context.is_valid else ""
+
+
+class JsonFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        context = trace.get_current_span().get_span_context()
+        entry = {
+            "time": self.formatTime(record),
+            "level": record.levelname,
+            "service": SERVICE,
+            "version": VERSION,
+            "message": record.getMessage(),
+        }
+        if context.is_valid:
+            entry["trace_id"] = trace.format_trace_id(context.trace_id)
+            entry["span_id"] = trace.format_span_id(context.span_id)
+        if record.exc_info:
+            entry["exception"] = self.formatException(record.exc_info)
+        return json.dumps(entry)
+
+
+def start() -> TracerProvider:
+    handler = logging.StreamHandler(sys.stdout)
+    handler.setFormatter(JsonFormatter())
+    logging.basicConfig(level=logging.INFO, handlers=[handler], force=True)
+    resource = Resource.create({"service.name": SERVICE, "service.version": VERSION})
+    provider = TracerProvider(resource=resource)
+    # The platform says where traces go. Without an address, IDs still appear in the logs.
+    if os.environ.get("OTEL_EXPORTER_OTLP_ENDPOINT"):
+        provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(timeout=3)))
+    trace.set_tracer_provider(provider)
+    return provider

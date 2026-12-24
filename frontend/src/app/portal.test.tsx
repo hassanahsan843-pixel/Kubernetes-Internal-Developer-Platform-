@@ -3,6 +3,8 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { line, round } from "../components/Chart";
+import { arrange } from "../features/Monitoring";
 import { App } from "./App";
 
 const TEAM = { id: "t1", slug: "pay", name: "Payments", cost_center: null };
@@ -364,4 +366,61 @@ test("a requester sees no approval button", async () => {
   open("/infrastructure/requests/r1");
   await screen.findByRole("button", { name: "Cancel request" });
   expect(screen.queryByRole("button", { name: "Approve this plan" })).toBeNull();
+});
+
+const SEEN = "/services/s1/environments/dev";
+const TIMES = Array.from({ length: 5 }, (_, i) => 1_800_000_000 + i * 30);
+const NUMBERS = {
+  service: "shop-api", application_id: "a1", step: 30, window: 60, times: TIMES,
+  rate: [1, 1, 1, 1, 1], errors: [0, 0, 0.5, 0, null], p95: [0.01, 0.01, 0.02, 0.01, null], memory: [null, null, null, null, null], releases: [],
+};
+const LINE = { id: "1", at: "2027-01-15T08:01:00Z", level: "error", message: "GET /stock answered 500", exception: "ValueError: no stock", trace_id: "ab", version: "v1", pod: "p" };
+
+test("an error spike leads to the failed trace and its log line in three clicks", async () => {
+  replies[`GET ${SEEN}/metrics`] = { body: NUMBERS };
+  replies[`GET ${SEEN}/traces`] = { body: [{ trace_id: "ab", at: LINE.at, name: "GET /stock", seconds: 0.02, failed: true }] };
+  replies[`GET ${SEEN}/logs`] = { body: [] };
+  replies[`GET ${SEEN}/traces/ab`] = { body: {
+    trace_id: "ab", at: LINE.at, logs: [LINE],
+    spans: [{ id: "1", parent: null, name: "GET /stock", service: "shop-api", offset: 0, seconds: 0.02, failed: true, message: "ValueError: no stock", attributes: {}, hidden: false }],
+  } };
+  const user = open(`${SEEN}/monitoring`);
+  const chart = await screen.findByRole("slider", { name: /Failed requests/ });
+  chart.focus();
+  await user.keyboard("{ArrowLeft}{ArrowLeft}{Enter}");
+  expect(chart.getAttribute("aria-valuetext")).toContain("50%");
+  await screen.findByText(/^Showing/);
+  expect((screen.getByLabelText("Only failed") as HTMLInputElement).checked).toBe(true);
+  await user.click(await screen.findByRole("link", { name: "GET /stock" }));
+  expect((await screen.findByText("GET /stock answered 500")).parentElement!.textContent).toContain("ValueError: no stock");
+});
+
+test("missing numbers and silent monitoring are never shown as healthy", async () => {
+  replies["GET /environments"] = { body: [{ slug: "production", name: "Production", description: "", requires_approval: true }] };
+  replies["GET /monitoring"] = { body: [{ service_id: "s1", service: "shop-api", application: "Shop", rate: null, errors: null, p95: null }] };
+  open("/monitoring");
+  await screen.findByText("No data");
+  expect(screen.queryByText("No errors")).toBeNull();
+  replies["GET /monitoring"] = problem(503, "monitoring_unavailable", "Monitoring does not answer.");
+  await client.refetchQueries({ queryKey: ["monitoring"] });
+  await screen.findByText(/may be out of date/);
+});
+
+test("logs that cannot be read do not hide the charts", async () => {
+  replies[`GET ${SEEN}/metrics`] = { body: NUMBERS };
+  replies[`GET ${SEEN}/traces`] = { body: [] };
+  replies[`GET ${SEEN}/logs`] = problem(503, "monitoring_unavailable", "Monitoring does not answer.");
+  open(`${SEEN}/monitoring`);
+  await screen.findByRole("slider", { name: /Traffic/ });
+  expect((await screen.findByRole("alert")).textContent).toContain("Monitoring does not answer");
+});
+
+test("a chart leaves a gap where nothing was measured", () => {
+  expect(line([0, null, 1, 1], 1)).toBe("M0.0 100.0h0M666.7 0.0h0L1000.0 0.0");
+  expect([0.013, 0.05, 7, 120].map(round)).toEqual([0.02, 0.05, 10, 200]);
+});
+
+test("steps are placed under their parent, also when a parent is missing or a trace is damaged", () => {
+  const spans = [{ id: "c", parent: "b" }, { id: "a", parent: "lost" }, { id: "b", parent: "a" }, { id: "x", parent: "y" }, { id: "y", parent: "x" }];
+  expect(arrange(spans).map(({ span, depth }) => `${span.id}${depth}`)).toEqual(["a0", "b1", "c2"]);
 });
