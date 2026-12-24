@@ -28,6 +28,7 @@ Run on 2026-12-24 on the local `idp` cluster.
 
 ## Found while testing
 
+- The memory limit given to the API server (500 MB) was too low once monitoring and logs ran. It needed 590 MB, so it cleaned its memory without a pause and used about four processor cores. With 1200 MB it uses a quarter of one. The rebuild above was measured before this was fixed.
 | Problem | Fix |
 |---|---|
 | A new cluster stood still: the name lookup fix came from Git, but Argo CD needed lookups to read Git | Terraform applies it before Argo CD |
