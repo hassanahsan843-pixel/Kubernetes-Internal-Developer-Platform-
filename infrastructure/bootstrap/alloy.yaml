@@ -102,12 +102,24 @@ alloy:
           endpoint = "0.0.0.0:4318"
         }
         output {
+          traces = [otelcol.processor.transform.claims.input]
+        }
+      }
+
+      // What a service says about who it is counts for nothing. The next step only fills in what
+      // is missing, so without this one a service could write into another one's traces.
+      otelcol.processor.transform "claims" {
+        error_mode = "propagate"
+        trace_statements {
+          context    = "resource"
+          statements = [`keep_matching_keys(attributes, "^(service[.]version|service[.]instance[.]id|telemetry[.]sdk[.][a-z]+)$")`]
+        }
+        output {
           traces = [otelcol.processor.k8sattributes.services.input]
         }
       }
 
-      // The sender's address decides whose trace it is. What a service says about itself is
-      // overwritten, so none can write into another one's traces.
+      // The sender's address decides whose trace it is.
       otelcol.processor.k8sattributes "services" {
         extract {
           metadata = ["k8s.namespace.name", "k8s.pod.name"]
