@@ -534,6 +534,9 @@ def get_dora(
     query = _incidents(principal).where(
         Environment.requires_approval, Incident.detected_at >= since
     )
+    if not include_tests:
+        tests = select(Deployment.id).where(Deployment.test)
+        query = query.where(Incident.deployment_id.is_(None) | Incident.deployment_id.not_in(tests))
     found = [row[0] for row in session.execute(
         query.where(Service.id == service_id) if service_id else query)]  # fmt: skip
     detected = [(i.detected_at - i.started_at).total_seconds() for i in found]
