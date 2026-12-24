@@ -1,0 +1,42 @@
+apiVersion: v1
+kind: Namespace
+metadata: {name: vault}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: vault, namespace: vault}
+spec:
+  secretName: vault-certificate
+  duration: 8760h  # Vault reads it when it starts
+  renewBefore: 2880h
+  privateKey: {algorithm: ECDSA, size: 256, rotationPolicy: Always}
+  dnsNames: [vault.vault.svc, vault.vault.svc.cluster.local, "*.vault-internal", localhost]
+  ipAddresses: ["127.0.0.1"]
+  issuerRef: {name: idp-authority, kind: ClusterIssuer}
+---
+# Each service asks as itself, with the account "secrets" of its own namespace. Vault lets it see
+# only what belongs to that namespace.
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata: {name: vault}
+spec:
+  conditions: [{namespaceSelector: {matchExpressions: [{key: idp/service, operator: Exists}]}}]
+  provider:
+    vault:
+      server: https://vault.vault.svc:8200
+      path: services
+      version: v2
+      caProvider: {type: Secret, name: vault-certificate, namespace: vault, key: ca.crt}
+      auth: {kubernetes: {mountPath: kubernetes, role: services, serviceAccountRef: {name: secrets}}}
+---
+# The way in for the platform. Vault checks who it is and lets it write, but never read a value.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: platform-writer, namespace: vault}
+rules: [{apiGroups: [""], resources: [services/proxy], resourceNames: ["https:vault:8200"], verbs: [create]}]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: platform-writer, namespace: vault}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: platform-writer}
+subjects: [{kind: ServiceAccount, name: platform-reader, namespace: idp-system}]

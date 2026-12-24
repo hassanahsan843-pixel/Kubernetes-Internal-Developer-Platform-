@@ -91,6 +91,42 @@ spec:
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: Application
+metadata: {name: external-secrets, namespace: argocd, annotations: {argocd.argoproj.io/sync-wave: "0"}}
+spec:
+  project: default
+  destination: {server: "https://kubernetes.default.svc", namespace: external-secrets}
+  sources:
+    - repoURL: https://charts.external-secrets.io
+      chart: external-secrets
+      targetRevision: 2.15.0
+      helm: {releaseName: external-secrets, valueFiles: [$settings/infrastructure/bootstrap/external-secrets.yaml]}
+    - {repoURL: "https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-.git", targetRevision: main, ref: settings}
+  syncPolicy:
+    automated: {selfHeal: true, prune: true}
+    # A fresh cluster downloads everything first, so keep trying.
+    retry: {limit: -1, backoff: {duration: 10s, factor: 2, maxDuration: 1m}}
+    syncOptions: [CreateNamespace=true, ServerSideApply=true]
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: vault, namespace: argocd, annotations: {argocd.argoproj.io/sync-wave: "2"}}
+spec:
+  project: default
+  destination: {server: "https://kubernetes.default.svc", namespace: vault}
+  sources:
+    - repoURL: https://helm.releases.hashicorp.com
+      chart: vault
+      targetRevision: 0.35.0
+      helm: {releaseName: vault, valueFiles: [$settings/infrastructure/bootstrap/vault.yaml]}
+    - {repoURL: "https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-.git", targetRevision: main, ref: settings}
+  syncPolicy:
+    automated: {selfHeal: true, prune: true}
+    # A fresh cluster downloads everything first, so keep trying.
+    retry: {limit: -1, backoff: {duration: 10s, factor: 2, maxDuration: 1m}}
+    syncOptions: [CreateNamespace=true, ServerSideApply=true]
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
 metadata: {name: cnpg, namespace: argocd, annotations: {argocd.argoproj.io/sync-wave: "0"}}
 spec:
   project: default
