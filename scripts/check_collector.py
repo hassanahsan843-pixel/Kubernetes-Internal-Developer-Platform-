@@ -21,6 +21,7 @@ from planted import leaks, made_up, print_lines, span_attributes  # noqa: E402
 IMAGE = "grafana/alloy:v1.23.0"
 NAME = "idp-check-collector"
 TRACE = "ab" * 16
+PRINTED = 1_780_000_000  # long before it arrives, and it must keep this time
 
 
 def without(config, head):
@@ -66,7 +67,7 @@ def feed(values):
     lines = [*print_lines(values, "MARK"), harmless]
     send(3100, "/loki/api/v1/push", {"streams": [{
         "stream": {"namespace": "shop-api-dev", "container": "app", "pod": "p"},
-        "values": [[str(now + i), line] for i, line in enumerate("\n".join(lines).split("\n"))],
+        "values": [[str(PRINTED * 10**9 + i), line] for i, line in enumerate("\n".join(lines).split("\n"))],
     }]})  # fmt: skip
     span = {
         "traceId": TRACE, "spanId": "cd" * 8, "name": "planted", "kind": 1,
@@ -160,7 +161,8 @@ def main():
     wrong = [f"still contains the {name}" for name in leaks(seen, values)]
     for wanted in ("MARK calling with [removed] and [removed]", "PLATFORM [removed]",
                    "token count: 1500, GET /token fine", "app:[removed]@db", TRACE,
-                   "deployment.environment.name: Str(dev)"):  # fmt: skip
+                   "deployment.environment.name: Str(dev)",
+                   "entry_timestamp=2026-05-28T20:26:40"):  # fmt: skip
         if wanted not in seen:
             wrong.append(f"lost: {wanted}")
     if wrong:

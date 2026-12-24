@@ -11,7 +11,9 @@ rbac:
 alloy:
   enableReporting: false
   mounts: {varlog: true}
-  resources: {requests: {cpu: 20m, memory: 64Mi}, limits: {memory: 192Mi}}
+  # The program file alone needs over 100 MB to run from memory. With less, the system throws it
+  # out and reads it from disk again without a pause, which slows down the whole computer.
+  resources: {requests: {cpu: 20m, memory: 96Mi}, limits: {memory: 448Mi}}
   configMap:
     content: |
       discovery.kubernetes "pods" {

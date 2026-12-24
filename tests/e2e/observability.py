@@ -126,7 +126,7 @@ def everything(start):
 def leaked(lane):
     start, mark, values = datetime.now(UTC) - timedelta(seconds=5), random(12), made_up()
     namespace = f"{lane.name}-{lane.environment}"
-    trace_id = kube("exec", "-n", namespace, pod(lane), "-c", "app", "--", "python", "-c",
+    trace_id = kube("exec", "-n", namespace, pod(lane), "-c", "app", "--", "/srv/.venv/bin/python", "-c",
                     planted(values, mark)).strip()  # fmt: skip
     # A visitor who puts a secret into an address of the platform.
     visitor = f"ghp_{random(36)}"
@@ -200,13 +200,19 @@ def speed(lane):
 
         def changed(name=name):
             seen = lane.expect(200, "GET", f"{lane.base}/resources")
-            return all(p["name"] != name or not p["ready"] for p in seen["pods"])
+            # "Unknown" shows no pods either, and it is not the answer.
+            return seen["state"] == "running" and all(
+                p["name"] != name or not p["ready"] for p in seen["pods"])  # fmt: skip
 
         took.append(until(60, changed, 0.25)[1] + page)
 
         def ready():
             seen = lane.expect(200, "GET", f"{lane.base}/resources")
-            return seen["workload"]["phase"] == "healthy" and any(p["ready"] for p in seen["pods"])
+            return (
+                seen["state"] == "running"
+                and seen["workload"]["phase"] == "healthy"
+                and any(p["ready"] for p in seen["pods"])
+            )
 
         until(90, ready, 1)
     note("N5: a stopped pod shows in less than 10 s", max(took) < 10,
