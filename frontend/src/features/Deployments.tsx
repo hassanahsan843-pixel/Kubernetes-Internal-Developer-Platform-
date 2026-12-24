@@ -223,9 +223,36 @@ export function DeploymentDetails() {
               ))}
             </Table>
           </section>
+          <Risk id={item.id} />
         </>
       )}
     </Loaded>
+  );
+}
+
+const INPUTS: Record<string, string> = {
+  changed_files: "changed files", changed_lines: "changed lines", dependency_changes: "changed dependencies", failure_rate: "earlier failures here",
+  rollback_rate: "earlier rollbacks here", build_seconds: "build time", memory_share: "memory in use",
+};
+
+/** An estimate beside the release. If it is off, late or broken, this page is the same without it. */
+function Risk({ id }: { id: string }) {
+  const { data } = useQuery({
+    queryKey: ["risk", id], retry: false, refetchInterval: (q) => (q.state.data?.level || q.state.data?.missing.length ? false : 30_000),
+    queryFn: () => get<{ enabled: boolean; level: string | null; probability: number | null; missing: string[]; trained_on: string }>(`/deployments/${id}/risk`),
+  });
+  if (!data?.enabled || (!data.level && !data.missing.length)) return null;
+  return (
+    <section className="mt-8 max-w-prose">
+      <h2 className="mb-3">Estimated risk (experiment)</h2>
+      {data.level
+        ? <p>{data.level[0]!.toUpperCase() + data.level.slice(1)}, {Math.round((data.probability ?? 0) * 100)}% sure</p>
+        : <p>Not estimated. Not known: {data.missing.map((name) => INPUTS[name] ?? name).join(", ")}.</p>}
+      <p className="text-muted mt-1">
+        {data.trained_on === "synthetic" && "The model learned from made-up releases, so this says little about real ones. "}
+        No decision uses it.
+      </p>
+    </section>
   );
 }
 

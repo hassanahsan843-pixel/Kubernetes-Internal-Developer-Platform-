@@ -139,8 +139,7 @@ def test_switching_it_off_or_breaking_it_changes_no_release(judged, db, monkeypa
         for release in (lambda: judged.release("dev", judged.build()), lambda: fail(judged)):
             found.append(way(release()))
             if broken:
-                with pytest.raises(ZeroDivisionError):
-                    service.estimate(compared())
+                assert service.estimate(compared()) == 0
             elif switched_on:
                 assert service.estimate(compared()) >= 1
         return found
@@ -162,3 +161,18 @@ def test_it_is_off_by_default(world, monkeypatch):  # noqa: F811
     seen = world.release()
     answer = world.http.get(f"/api/v1/deployments/{seen['id']}/risk").json()
     assert answer["enabled"] is False and answer["level"] is None
+
+
+def test_one_strange_release_does_not_hold_up_the_others(judged, db, monkeypatch):
+    strange, fine = judged.release("dev", judged.build()), judged.release("dev", judged.build())
+    plain = service.features
+
+    def sometimes(session, deployment, api):
+        if str(deployment.id) == strange["id"]:
+            raise ValueError("strange")
+        return plain(session, deployment, api)
+
+    monkeypatch.setattr(service, "features", sometimes)
+    service.estimate(compared())
+    known = {str(i) for i in db.scalars(select(Prediction.deployment_id))}
+    assert fine["id"] in known and strange["id"] not in known

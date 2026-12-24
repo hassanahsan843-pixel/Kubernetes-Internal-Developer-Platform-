@@ -96,21 +96,26 @@ def features(session: Session, deployment: Deployment, api: GitHub) -> dict:
 
 
 def estimate(github=GitHub) -> int:
-    """Look at new releases that nobody looked at yet."""
+    """Look at new releases that nobody looked at yet. Returns how many got an answer."""
     with Session(get_engine()) as session, session.begin():
         waiting = list(session.scalars(
             select(Deployment.id)
             .outerjoin(Prediction, Prediction.deployment_id == Deployment.id)
             .where(Prediction.id.is_(None), Deployment.rollback_of_id.is_(None),
                    Deployment.created_at > func.now() - timedelta(hours=1))
-            .order_by(Deployment.id).limit(20)))  # fmt: skip
+            .order_by(Deployment.id.desc()).limit(20)))  # fmt: skip
+    done = 0
     if not waiting:
-        return 0
+        return done
     with github() as api:
         for identifier in waiting:
-            with Session(get_engine()) as session, session.begin():
-                _one(session, identifier, api)
-    return len(waiting)
+            try:
+                with Session(get_engine()) as session, session.begin():
+                    _one(session, identifier, api)
+                done += 1
+            except Exception:  # one strange release must not hold up all others
+                log.exception("no estimate for release %s", identifier)
+    return done
 
 
 def _one(session: Session, identifier: uuid.UUID, api: GitHub) -> None:
