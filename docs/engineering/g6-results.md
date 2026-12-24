@@ -28,9 +28,9 @@ Run on 2026-12-24 on the local `idp` cluster.
 
 ## Found while testing
 
-- The memory limit given to the API server (500 MB) was too low once monitoring and logs ran. It needed 590 MB, so it cleaned its memory without a pause and used about four processor cores. With 1200 MB it uses a quarter of one. The rebuild above was measured before this was fixed.
 | Problem | Fix |
 |---|---|
+| The API server used about four processor cores without a pause: it was limited to 500 MB but needed 590 MB once monitoring and logs ran. The rebuild above was measured with this fault | 1200 MB. It now uses a quarter of one core |
 | A new cluster stood still: the name lookup fix came from Git, but Argo CD needed lookups to read Git | Terraform applies it before Argo CD |
 | A finished database was reported as failed, because the operator adds its own defaults to it | Terraform now expects them |
 | A cache never started. The provider fills in "may run as root" when the setting is left out | The setting is written out, for the storage too |
