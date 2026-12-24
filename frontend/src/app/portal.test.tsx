@@ -532,3 +532,24 @@ test("only a person who may decide on an exception gets the buttons", async () =
   await user.click(screen.getByRole("button", { name: "Allow it" }));
   await waitFor(() => expect(sent.find((s) => s.method === "POST")?.body).toEqual({ decision: "approved", comment: "Fine" }));
 });
+
+test("a secret is sent once and never shown again", async () => {
+  const path = "/services/s1/environments/dev/secrets";
+  const secret = { name: "API_KEY", version: 2, changed_by: "dev@idp.test", changed_at: "2027-01-15T08:00:00Z", in_use: 1 };
+  replies[`GET ${path}`] = { body: { service: "shop-api", can_change: true, items: [secret] } };
+  replies[`PUT ${path}/API_KEY`] = { body: {} };
+  const user = open(path);
+  await screen.findByText("Still version 1");
+  await user.type(screen.getByLabelText("Name"), "API_KEY");
+  await user.type(screen.getByLabelText("Value"), "hush");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(screen.getByLabelText<HTMLTextAreaElement>("Value").value).toBe(""));
+  expect(sent.find((s) => s.method === "PUT")?.body).toEqual({ value: "hush" });
+  expect(JSON.stringify(client.getMutationCache().getAll().map((m) => m.state))).not.toContain("hush");
+  cleanup();
+  replies[`GET ${path}`] = { body: { service: "shop-api", can_change: false, items: [secret] } };
+  open(path);
+  await screen.findByText("Still version 1");
+  expect(screen.queryByRole("button")?.textContent).not.toBe("Remove");
+  expect(screen.queryByLabelText("Value")).toBeNull();
+});

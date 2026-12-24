@@ -56,20 +56,20 @@ def placed(world, safe):  # noqa: F811
 
 
 def test_a_new_value_arrives_with_the_next_release(placed, safe):
-    assert placed.http.get(placed.path).json() == []
+    assert placed.http.get(placed.path).json()["items"] == []
     assert placed.put(VALUE).status_code == 200
     first = placed.release()
     file = placed.git.content(f"services/{placed.slug}/dev.json")
     assert file["values"]["secrets"] == {"API_KEY": 1}
     assert file["values"]["previousSecrets"] == {}
 
-    seen = placed.put(VALUE + "2").json()
+    seen = placed.put(VALUE + "2").json()["items"]
     assert (seen[0]["version"], seen[0]["in_use"]) == (2, 1)  # nothing changes by surprise
     placed.release()
     file = placed.git.content(f"services/{placed.slug}/dev.json")
     assert file["values"]["secrets"] == {"API_KEY": 2}
     assert file["values"]["previousSecrets"] == {"API_KEY": 1}  # for pods that still run
-    assert placed.http.get(placed.path).json()[0]["in_use"] == 2
+    assert placed.http.get(placed.path).json()["items"][0]["in_use"] == 2
     assert first["state"] == "succeeded"
     assert safe.held == {f"/services/data/{placed.slug}-dev/API_KEY": [VALUE, VALUE + "2"]}
 
@@ -98,19 +98,19 @@ def test_nothing_changes_when_vault_does_not_take_it(placed, safe, state, code):
     reply = placed.put(VALUE)
     assert (reply.status_code, reply.json()["code"]) == (503, code)
     assert VALUE not in reply.text
-    assert placed.http.get(placed.path).json() == []
+    assert placed.http.get(placed.path).json()["items"] == []
 
 
 def test_removing_one_keeps_it_for_a_rollback(placed, safe):
     placed.put(VALUE)
     placed.release()
-    assert placed.http.delete(f"{placed.path}/API_KEY").json() == []
+    assert placed.http.delete(f"{placed.path}/API_KEY").json()["items"] == []
     assert placed.http.delete(f"{placed.path}/API_KEY").status_code == 404
     placed.release()
     values = placed.git.content(f"services/{placed.slug}/dev.json")["values"]
     assert values["secrets"] == {} and values["previousSecrets"] == {"API_KEY": 1}
     assert not [a for a in safe.asked if a[0] == "DELETE"]
-    assert placed.put(VALUE).json()[0]["version"] == 2  # versions never start again
+    assert placed.put(VALUE).json()["items"][0]["version"] == 2  # versions never start again
 
 
 def test_who_may_see_and_change(placed, signed_in, safe):
@@ -120,7 +120,8 @@ def test_who_may_see_and_change(placed, signed_in, safe):
     for role in ("security_engineer", "administrator"):
         assert placed.put(VALUE, http=signed_in(role).http).status_code == 403, role
     assert placed.put(VALUE, http=signed_in("devops_engineer").http).status_code == 200
-    assert signed_in("security_engineer").http.get(placed.path).status_code == 200
+    assert signed_in("security_engineer").http.get(placed.path).json()["can_change"] is False
+    assert placed.http.get(placed.path).json()["can_change"] is True
 
 
 @pytest.mark.parametrize(("name", "value"), [

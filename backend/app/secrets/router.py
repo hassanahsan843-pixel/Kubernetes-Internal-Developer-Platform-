@@ -39,6 +39,12 @@ class SecretOut(BaseModel):
     in_use: int | None  # the version in the release that works now
 
 
+class Secrets(BaseModel):
+    service: str
+    can_change: bool
+    items: list[SecretOut]
+
+
 class NewValue(BaseModel):
     value: SecretStr
 
@@ -54,23 +60,25 @@ class NewValue(BaseModel):
 def _place(session: Session, principal: Principal, service_id: uuid.UUID, environment: str,
            change: bool = False):  # fmt: skip
     query = (
-        select(ServiceEnvironment, Application.owner_team_id, Environment.requires_approval)
+        select(ServiceEnvironment, Service.slug, Application.owner_team_id,
+               Environment.requires_approval)
         .join(Service, Service.id == ServiceEnvironment.service_id)
         .join(Application, Application.id == Service.application_id)
         .join(Environment, Environment.id == ServiceEnvironment.environment_id)
         .where(Service.id == service_id, Environment.slug == environment)
     )  # fmt: skip
     found = session.execute(query).first()
-    if not found or not principal.can(P.CATALOG_READ, found[1]):
+    if not found or not principal.can(P.CATALOG_READ, found[2]):
         raise not_found("deployed service")
-    place, team, production = found
+    place, name, team, production = found
     needed = P.DEPLOY_PROD_REQUEST if production else P.DEPLOY_NONPROD
-    if change and not principal.can(needed, team):
+    allowed = principal.can(needed, team)
+    if change and not allowed:
         raise Problem(403, "forbidden", "Your role cannot change secrets here.")
-    return place
+    return place, name, allowed
 
 
-def _all(session: Session, place: ServiceEnvironment) -> list[SecretOut]:
+def _all(session: Session, place: ServiceEnvironment, name: str, can_change: bool) -> Secrets:
     good = session.get(Deployment, place.known_good_id) if place.known_good_id else None
     used = good.release["values"].get("secrets", {}) if good else {}
     rows = session.execute(
@@ -79,22 +87,24 @@ def _all(session: Session, place: ServiceEnvironment) -> list[SecretOut]:
                SecretReference.removed_at.is_(None))
         .order_by(SecretReference.name)
     )  # fmt: skip
-    return [SecretOut(name=item.name, version=item.version, changed_by=email,
-                      changed_at=item.changed_at, in_use=used.get(item.name))
-            for item, email in rows]  # fmt: skip
+    items = [SecretOut(name=item.name, version=item.version, changed_by=email,
+                       changed_at=item.changed_at, in_use=used.get(item.name))
+             for item, email in rows]  # fmt: skip
+    return Secrets(service=name, can_change=can_change, items=items)
 
 
 @router.get("")
 def list_secrets(service_id: uuid.UUID, environment: str, session: DbSession,
-                 principal: Reader) -> list[SecretOut]:  # fmt: skip
-    return _all(session, _place(session, principal, service_id, environment))
+                 principal: Reader) -> Secrets:  # fmt: skip
+    return _all(session, *_place(session, principal, service_id, environment))
 
 
 @router.put("/{name}")
 def set_secret(service_id: uuid.UUID, environment: str, name: Name, body: NewValue,
-               session: DbSession, principal: Reader) -> list[SecretOut]:  # fmt: skip
+               session: DbSession, principal: Reader) -> Secrets:  # fmt: skip
     """Store a new value. A running service keeps the old one until its next release."""
-    place = _place(session, principal, service_id, environment, change=True)
+    found = _place(session, principal, service_id, environment, change=True)
+    place = found[0]
     if not get_settings().cluster_url:
         raise Problem(503, "vault_unavailable", "The platform is not connected to Vault.")
     if re.match(r"(OTEL_|KUBERNETES_|PATH$|PYTHON|LD_)", name):
@@ -124,14 +134,15 @@ def set_secret(service_id: uuid.UUID, environment: str, name: Name, body: NewVal
     record(session, principal.user, "secret.changed", "environment", place.namespace,
            before=before, after={"name": name, "version": version})  # fmt: skip
     session.flush()
-    return _all(session, place)
+    return _all(session, *found)
 
 
 @router.delete("/{name}")
 def remove_secret(service_id: uuid.UUID, environment: str, name: Name, session: DbSession,
-                  principal: Reader) -> list[SecretOut]:  # fmt: skip
+                  principal: Reader) -> Secrets:  # fmt: skip
     """The next release does without it. Vault keeps it, because a rollback may need it."""
-    place = _place(session, principal, service_id, environment, change=True)
+    found = _place(session, principal, service_id, environment, change=True)
+    place = found[0]
     item = session.scalar(
         select(SecretReference).where(
             SecretReference.service_environment_id == place.id, SecretReference.name == name,
@@ -143,4 +154,4 @@ def remove_secret(service_id: uuid.UUID, environment: str, name: Name, session: 
     record(session, principal.user, "secret.removed", "environment", place.namespace,
            before={"name": name, "version": item.version})  # fmt: skip
     session.flush()
-    return _all(session, place)
+    return _all(session, *found)

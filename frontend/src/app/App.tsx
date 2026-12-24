@@ -15,6 +15,7 @@ import { NewObjective, ObjectiveDetails, Objectives } from "../features/Objectiv
 import { Login } from "../features/Login";
 import { PipelineRun, Pipelines } from "../features/Pipelines";
 import { RegisterApplication } from "../features/RegisterApplication";
+import { SecretsPage } from "../features/Secrets";
 import { NewException, Security } from "../features/Security";
 import { Settings } from "../features/Settings";
 import { TeamPage, Teams } from "../features/Teams";
@@ -113,6 +114,7 @@ function Shell({ me }: { me: Me }) {
               <Route path="/deployments/:id" element={<DeploymentDetails />} />
               <Route path="/environments" element={<Environments />} />
               <Route path="/services/:id/environments/:environment" element={<ResourceExplorer />} />
+              <Route path="/services/:id/environments/:environment/secrets" element={<SecretsPage />} />
               <Route path="/services/:id/environments/:environment/monitoring" element={<ServiceMonitoring />} />
               <Route path="/services/:id/environments/:environment/traces/:trace" element={<TracePage />} />
               <Route path="/monitoring" element={<Monitoring me={me} />} />
