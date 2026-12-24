@@ -39,12 +39,28 @@ def rules():
     config = without(config, 'loki.write "store"')
     config = without(config, 'otelcol.exporter.otlp "tempo"')
     for old, new in (
-        ("processor.k8sattributes.services.input", "processor.transform.services.input"),
+        ("processor.k8sattributes.services.input", "processor.transform.sender.input"),
         ("loki.write.store.receiver", "loki.echo.store.receiver"),
         ("otelcol.exporter.otlp.tempo.input", "otelcol.exporter.debug.tempo.input"),
     ):
         assert old in config, old
         config = config.replace(old, new)
+    # Like the real step, this fills in only what is missing.
+    config += """
+otelcol.processor.transform "sender" {
+  trace_statements {
+    context    = "resource"
+    statements = [
+      `set(attributes["k8s.namespace.name"], "shop-api-dev") where attributes["k8s.namespace.name"]
+        == nil`,
+      `set(attributes["service.name"], "shop-api") where attributes["service.name"] == nil`,
+    ]
+  }
+  output {
+    traces = [otelcol.processor.transform.services.input]
+  }
+}
+"""
     config += '\nloki.echo "store" {}\n'
     config += 'otelcol.exporter.debug "tempo" {\n  verbosity = "detailed"\n}\n'
     return config, {item["name"]: item["value"] for item in values["alloy"]["extraEnv"]}
@@ -77,7 +93,8 @@ def feed(values):
         "events": [{"timeUnixNano": str(now), "name": "exception",
                     "attributes": text(**{"exception.message": lines[4]})}],
     }  # fmt: skip
-    resource = {"attributes": text(**{"k8s.namespace.name": "shop-api-dev"})}
+    resource = {"attributes": text(**{"k8s.namespace.name": "kube-system", "service.name": "IMPOSTOR",
+                                      "deployment.environment.name": "production"})}  # fmt: skip
     send(4318, "/v1/traces", {"resourceSpans": [
         {"resource": resource, "scopeSpans": [{"spans": [span]}]}]})  # fmt: skip
     record = {"timeUnixNano": str(now), "severityText": "INFO",
@@ -166,6 +183,7 @@ def main():
                    "entry_timestamp=2026-05-28T20:26:40"):  # fmt: skip
         if wanted not in seen:
             wrong.append(f"lost: {wanted}")
+    wrong += [f"believed: {claim}" for claim in ("IMPOSTOR", "kube-system") if claim in seen]
     if wrong:
         print("\n".join(line for line in seen.splitlines() if "level=error" in line)[:2000])
         sys.exit("FAIL collector " + "; ".join(wrong))
