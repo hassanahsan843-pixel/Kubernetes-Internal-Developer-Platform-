@@ -112,10 +112,11 @@ def rules(targets: list[Target]) -> list[dict]:
         alerts = []
         for name, rate, long, short in BURNS:
             limit = f"{rate * target.allowed:.9g}"
-            # Half an hour remembers an outage long after its end. Once the last five minutes keep
-            # the objective it is over. Without visitors nothing is proven, and the alert stays.
-            over = (f" unless slo:error_ratio:rate5m{only} <= {target.allowed:.9g}"
-                    if name == "medium" else "")  # fmt: skip
+            # Half an hour remembers an outage long after its end. Once five minutes keep the
+            # objective it is over. Without visitors the last known five minutes count: silence
+            # neither ends an outage nor brings back one that was repaired.
+            over = (f" unless last_over_time(slo:error_ratio:rate5m{only}[{short}])"
+                    f" <= {target.allowed:.9g}" if name == "medium" else "")  # fmt: skip
             alerts.append({
                 "alert": "ErrorBudgetBurn",
                 "expr": f"slo:error_ratio:rate{long}{only} > {limit} "
