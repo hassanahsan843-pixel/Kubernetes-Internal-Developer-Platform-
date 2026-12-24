@@ -98,7 +98,10 @@ resource "kubernetes_manifest" "cluster" {
     }
   }
 
-  # A different disk would mean a different, empty database.
+  # The operator adds its own defaults to this list. The first two names are the provider's own.
+  computed_fields = ["metadata.labels", "metadata.annotations", "spec.postgresql.parameters"]
+
+  # Finished means that the database accepts connections, not only that it was asked for.
   wait {
     condition {
       type   = "Ready"

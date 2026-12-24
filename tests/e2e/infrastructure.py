@@ -65,9 +65,16 @@ def reaches(namespace, app, host, port):
 
 class Requests:
     def __init__(self, service):
-        self.service, self.asker, self.approver = service, Person("devops"), Person("sre")
-        seen = self.asker.call("GET", f"/services/{service}/environments/dev/deployment")[1]
+        self.service, self.asker, self.approver = service, Person("devops"), Person("platform")
+        seen = self.asker.call("GET", f"/services/{service}/environments/dev/resources")[1]
         self.name = seen["service"]
+        # Only members of the owning team may ask. This one could also approve, so the test
+        # shows that nobody approves their own request.
+        team = self.asker.call("GET", f"/applications/{seen['application_id']}")[1]["owner_team_id"]
+        member = f"/teams/{team}/members/{self.asker.me['id']}"
+        status, reply = Person("admin").call("PUT", member)
+        if status != 204:
+            raise RuntimeError(f"joining the team: {status} {reply}")
 
     def ask(self, action="create", **body):
         if action == "create":
@@ -141,15 +148,26 @@ def sql(requests, connection, query, mode="require"):
     address = (f"host={connection['host']} dbname={connection['database']} user=app "
                f"sslmode={mode} connect_timeout=8")  # fmt: skip
     # The password arrives on standard input, so it is in no object of the cluster.
-    script = 'read -r PGPASSWORD; export PGPASSWORD; exec psql "$0" -v ON_ERROR_STOP=1 -Atc "$1"'
+    # Windows ends the line with one more character.
+    script = ('PGPASSWORD=$(head -n 1 | tr -d "\\r"); export PGPASSWORD; '
+              'exec psql "$0" -v ON_ERROR_STOP=1 -Atc "$1"')  # fmt: skip
+    where, name = pod(namespace, requests.name), f"sql-{uuid.uuid4().hex[:8]}"
     try:
-        done = kube("debug", pod(namespace, requests.name), "-n", namespace, "-i", "-q",
-                    f"--image={PSQL}", "--profile=restricted", f"--custom={custom}", "--",
-                    "sh", "-c", script, address, query,
-                    given=secret(connection)["password"] + "\n", check=False)  # fmt: skip
+        started = kube("debug", where, "-n", namespace, "-i", "-q", f"--container={name}",
+                       f"--image={PSQL}", "--profile=restricted", f"--custom={custom}", "--",
+                       "sh", "-c", script, address, query,
+                       given=secret(connection)["password"] + "\n", check=False)  # fmt: skip
     finally:
         custom.unlink()
-    return done.stdout.strip() + done.stderr.strip()
+    # What a short program prints can be gone before kubectl listens, so read its log.
+    end = time.monotonic() + 30
+    while time.monotonic() < end:
+        found = json.loads(kube("get", "pod", where, "-n", namespace, "-o", "json").stdout)
+        for state in found["status"].get("ephemeralContainerStatuses", []):
+            if state["name"] == name and "terminated" in state["state"]:
+                return kube("logs", where, "-n", namespace, "-c", name).stdout.strip()
+        time.sleep(1)
+    raise RuntimeError(f"psql did not finish: {started.stderr[-300:]}")
 
 
 def in_state(text):
@@ -166,7 +184,8 @@ def database(requests, name):
          [f"{c['action']} {c['resource']}" for c in seen["plan"]])  # fmt: skip
     empty = kube("get", "cluster.postgresql.cnpg.io", "-n", "data-dev", name, check=False)
     note("nothing exists yet", empty.returncode != 0)
-    note("own approval refused", requests.decide(request, requests.asker)[0] == 403)
+    status, reply = requests.decide(request, requests.asker)
+    note("own approval refused", (status, reply["code"]) == (403, "own_request"), reply["code"])
     requests.finish(request)
     item = requests.resource(name)
     connection = item["connection"]
@@ -220,8 +239,12 @@ with Workspace("postgres-database", key, inputs) as work:
     requests.finish(again)
     memory = cluster(item)["spec"]["resources"]["limits"]["memory"]
     note("the new plan is applied", memory == "512Mi", memory)
-    kept = sql(requests, item["connection"], "SELECT id FROM orders")
-    note("data is still there", kept == "7", kept)
+    # A database with one copy restarts to change its size, and is away meanwhile.
+    start = time.monotonic()
+    while (kept := sql(requests, item["connection"], "SELECT id FROM orders")) != "7":
+        if time.monotonic() - start > 120:
+            break
+    note("data is still there", kept == "7", f"{kept}, {time.monotonic() - start:.0f} s later")
 
 
 def cluster(item):

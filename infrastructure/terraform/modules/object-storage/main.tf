@@ -141,6 +141,8 @@ resource "kubernetes_stateful_set_v1" "this" {
             failure_threshold     = 6
           }
           security_context {
+            # The provider would otherwise send false here, which overrides the pod's own rule.
+            run_as_non_root            = true
             allow_privilege_escalation = false
             read_only_root_filesystem  = true
             capabilities { drop = ["ALL"] }
