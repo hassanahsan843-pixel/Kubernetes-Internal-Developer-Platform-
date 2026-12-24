@@ -431,7 +431,7 @@ def test_the_database_protects_the_timeline_and_the_report_rule(live, prom, db):
         db.rollback()
 
 
-def test_dora_counts_production_without_tests(live):
+def test_dora_counts_production_without_tests(live, prom):
     url = f"/api/v1/analytics/dora?service_id={live.service}"
     assert live.http.get(url).json()["changes"] == 1
     live.deploy(live.artifact, "dev", test=True)
@@ -439,4 +439,18 @@ def test_dora_counts_production_without_tests(live):
     assert live.state(again)["state"] == "succeeded"
     seen = live.http.get(url).json()
     assert (seen["changes"], seen["failures"]) == (1, 0)
-    assert live.http.get(f"{url}&include_tests=true").json()["changes"] == 2
+    # The outage that a test caused is no more real than the test.
+    prom.fire(live.place.namespace, "fast")
+    service.detect(prom.client)
+    assert the_incident(live)["deployment_id"] == again
+    assert live.http.get(url).json()["incidents"] == 0
+    seen = live.http.get(f"{url}&include_tests=true").json()
+    assert (seen["changes"], seen["incidents"]) == (2, 1)
+
+
+def test_dora_counts_incidents_that_no_release_caused(live):
+    body = {"service_id": str(live.service), "environment": "production",
+            "title": "A disk is full", "severity": 3}  # fmt: skip
+    assert live.http.post("/api/v1/incidents", json=body).status_code == 201
+    url = f"/api/v1/analytics/dora?service_id={live.service}"
+    assert live.http.get(url).json()["incidents"] == 1
