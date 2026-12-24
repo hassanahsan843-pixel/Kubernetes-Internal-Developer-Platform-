@@ -27,6 +27,17 @@ SIGNED = f"{REGISTRY}/idp-demo-fastapi-868940@sha256:" \
 # Correctly signed, but by somebody else's pipeline.
 FOREIGN = "ghcr.io/stefanprodan/podinfo:6.9.2"
 NAMESPACE = "demo-dev"
+# The command line tool only knows Kubernetes' own kinds.
+ROUTES = {
+    "apiVersion": "apiextensions.k8s.io/v1", "kind": "CustomResourceDefinition",
+    "metadata": {"name": "httproutes.gateway.networking.k8s.io"},
+    "spec": {
+        "group": "gateway.networking.k8s.io", "scope": "Namespaced",
+        "names": {"kind": "HTTPRoute", "plural": "httproutes", "singular": "httproute"},
+        "versions": [{"name": "v1", "served": True, "storage": True, "schema": {"openAPIV3Schema": {
+            "type": "object", "x-kubernetes-preserve-unknown-fields": True}}}],
+    },
+}  # fmt: skip
 
 
 def run(*command, **options):
@@ -161,6 +172,7 @@ def main():
         place = Path(folder)
         test = {"apiVersion": "cli.kyverno.io/v1alpha1", "kind": "Test", "metadata": {"name": "t"},
                 "policies": files, "resources": ["resources.yaml"], "variables": "values.yaml",
+                "clusterResources": ["cluster.yaml"],
                 "results": results}  # fmt: skip
         values = {"apiVersion": "cli.kyverno.io/v1alpha1", "kind": "Value",
                   "metadata": {"name": "v"},
@@ -168,7 +180,13 @@ def main():
         for name in files:
             (place / name).write_text((POLICIES / name).read_text("utf-8"), "utf-8")
         (place / "resources.yaml").write_text(yaml.safe_dump_all(unique.values()), "utf-8")
+        cluster = {"apiVersion": "cli.kyverno.io/v1alpha1", "kind": "ClusterResource",
+                   "metadata": {"name": "c"}, "spec": {"crds": ["routes.yaml"], "resources": [
+                       {"apiVersion": "v1", "kind": "Namespace",
+                        "metadata": {"name": NAMESPACE, "labels": labels}}]}}  # fmt: skip
         (place / "values.yaml").write_text(json.dumps(values), "utf-8")
+        (place / "routes.yaml").write_text(json.dumps(ROUTES), "utf-8")
+        (place / "cluster.yaml").write_text(json.dumps(cluster), "utf-8")
         (place / "kyverno-test.yaml").write_text(json.dumps(test), "utf-8")
         place.chmod(0o755)
         output = run("docker", "run", "--rm", "-v", f"{place}:/t:ro", CLI, "test", "/t",
