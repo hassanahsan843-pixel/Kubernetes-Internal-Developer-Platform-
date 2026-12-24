@@ -30,6 +30,7 @@ from app.pipelines import service as pipelines
 from app.pipelines.evidence import Unavailable
 from app.pipelines.models import PipelineRun, WebhookDelivery
 from app.reliability import service as reliability
+from app.security import service as security
 from app.upgrades import service as upgrades
 
 log = logging.getLogger(__name__)
@@ -49,13 +50,14 @@ def enqueue(session: Session, task, *, delay_seconds: int = 0, **arguments) -> i
     return task.configure(**options).defer(**arguments, **{CARRIED: origin()})
 
 
-def enqueue_once(session: Session, task, name: str, *, delay_seconds: int = 0, **arguments) -> None:
+def enqueue_once(session: Session, task, name: str, *, delay_seconds: int = 0,
+                 running: str | None = None, **arguments) -> None:  # fmt: skip
     """Add a job unless the same one is already waiting."""
     later = {"schedule_in": {"seconds": delay_seconds}} if delay_seconds else {}
     try:
         with session.begin_nested():
             connection = session.connection().connection.driver_connection
-            lock = f"{name}:running"
+            lock = running or f"{name}:running"
             task.configure(connection=connection, queueing_lock=name, lock=lock, **later).defer(
                 **arguments, **{CARRIED: origin()}
             )
@@ -262,6 +264,47 @@ def measure_objectives(timestamp: int) -> None:
 def detect_incidents(timestamp: int) -> None:
     if get_settings().cluster_url:
         reliability.detect()
+
+
+def enqueue_scan(session: Session, artifact_id: uuid.UUID) -> None:
+    # One scan at a time: each needs much memory, and they share the list of vulnerabilities.
+    enqueue_once(session, scan_image, f"scan:{artifact_id}", running="scan",
+                 artifact_id=str(artifact_id))  # fmt: skip
+
+
+@jobs.task(name="security.scan", retry=_retry)
+def scan_image(artifact_id: str) -> None:
+    if get_settings().scanner_cache:
+        security.scan(uuid.UUID(artifact_id))
+
+
+@jobs.periodic(cron="23 * * * *")
+@jobs.task(name="security.nightly", queueing_lock="security-scans", retry=_retry)
+def scan_running(timestamp: int) -> None:
+    """Looks every hour for images without a scan from the last day. A laptop sleeps at night."""
+    with Session(get_engine()) as session, session.begin():
+        for artifact in security.due(session):
+            enqueue_scan(session, artifact)
+
+
+def enqueue_exception(session: Session, exception_id: uuid.UUID) -> None:
+    enqueue_once(session, publish_exception, f"exception:{exception_id}",
+                 exception_id=str(exception_id))  # fmt: skip
+
+
+@jobs.task(name="security.publish_exception", retry=_retry)
+def publish_exception(exception_id: str) -> None:
+    security.publish(uuid.UUID(exception_id))
+
+
+@jobs.periodic(cron="*/5 * * * *")
+@jobs.task(name="security.exceptions", queueing_lock="security-exceptions")
+def tend_exceptions(timestamp: int) -> None:
+    with Session(get_engine()) as session, session.begin():
+        security.end_expired(session)
+        if get_settings().github_available:
+            for item in security.unpublished(session):
+                enqueue_exception(session, item)
 
 
 @jobs.periodic(cron="17 3 * * *")

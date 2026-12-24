@@ -2,6 +2,8 @@ FROM ghcr.io/astral-sh/uv:0.13.7@sha256:96f40d3904aad8d0bd010539001d36c8e2188b98
 
 FROM ghcr.io/sigstore/cosign/cosign:v3.1.7@sha256:14c59b6bf8c81a92558aef3628978860e0ca4997797cff8d1bb363d61266134d AS cosign
 
+FROM ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 AS trivy
+
 FROM python:3.14-slim@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76 AS base
 COPY --from=uv /uv /usr/local/bin/uv
 WORKDIR /srv
@@ -24,9 +26,12 @@ ENV HOME=/tmp
 WORKDIR /srv
 COPY --from=base /srv/.venv ./.venv
 COPY --from=cosign /ko-app/cosign /usr/local/bin/cosign
+COPY --from=trivy /usr/local/bin/trivy /usr/local/bin/trivy
 COPY alembic.ini ./
 COPY migrations ./migrations
 COPY app ./app
+# The list of known vulnerabilities. A volume keeps it between restarts.
+RUN install -d -o 10001 -g 10001 -m 700 /var/lib/idp-scanner
 USER 10001:10001
 EXPOSE 8000
 CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
