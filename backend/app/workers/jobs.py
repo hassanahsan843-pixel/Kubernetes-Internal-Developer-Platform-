@@ -30,6 +30,7 @@ from app.pipelines import service as pipelines
 from app.pipelines.evidence import Unavailable
 from app.pipelines.models import PipelineRun, WebhookDelivery
 from app.reliability import service as reliability
+from app.risk import service as risk
 from app.security import service as security
 from app.upgrades import service as upgrades
 from app.usage import service as usage
@@ -318,6 +319,21 @@ def count_usage(timestamp: int) -> None:
             usage.advise()
         except Unreachable as error:
             log.warning("usage not counted: %s", error)  # the next run catches up
+
+
+@jobs.periodic(cron="* * * * * */20")
+@jobs.task(name="risk.estimate", queueing_lock="risk", lock="risk")
+def estimate_risk(timestamp: int) -> None:
+    settings = get_settings()
+    if settings.risk_estimates and settings.github_available:
+        risk.estimate()
+
+
+@jobs.periodic(cron="23 * * * *")
+@jobs.task(name="risk.compare", queueing_lock="risk-compare")
+def compare_risk(timestamp: int) -> None:
+    if get_settings().risk_estimates:
+        risk.compare()
 
 
 @jobs.periodic(cron="17 3 * * *")

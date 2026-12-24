@@ -14,6 +14,7 @@ from app.environments import models as environments
 from app.infrastructure import models as infrastructure
 from app.pipelines import models as pipelines
 from app.reliability import models as reliability
+from app.risk import models as risk
 from app.secrets import models as secrets
 from app.security import models as security
 from app.teams import models as teams
@@ -33,6 +34,7 @@ __all__ = [
     "infrastructure",
     "pipelines",
     "reliability",
+    "risk",
     "secrets",
     "security",
     "teams",
