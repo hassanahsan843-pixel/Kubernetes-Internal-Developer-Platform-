@@ -93,8 +93,9 @@ def feed(values):
         "events": [{"timeUnixNano": str(now), "name": "exception",
                     "attributes": text(**{"exception.message": lines[4]})}],
     }  # fmt: skip
-    resource = {"attributes": text(**{"k8s.namespace.name": "kube-system", "service.name": "IMPOSTOR",
-                                      "deployment.environment.name": "production"})}  # fmt: skip
+    claims = {"k8s.namespace.name": "kube-system", "service.name": "IMPOSTOR",
+              "deployment.environment.name": "production"}  # fmt: skip
+    resource = {"attributes": text(**claims)}
     send(4318, "/v1/traces", {"resourceSpans": [
         {"resource": resource, "scopeSpans": [{"spans": [span]}]}]})  # fmt: skip
     record = {"timeUnixNano": str(now), "severityText": "INFO",
