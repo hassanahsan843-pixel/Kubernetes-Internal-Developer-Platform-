@@ -22,7 +22,19 @@ variable "revision" {
 provider "kubernetes" { config_path = var.kubeconfig }
 provider "helm" { kubernetes = { config_path = var.kubeconfig } }
 
+# Argo CD keeps this setting too, but it must find GitHub before it can read anything. When
+# Docker's own lookup service was down, a new cluster never got further than this.
+resource "kubernetes_config_map_v1_data" "dns" {
+  metadata {
+    name      = "coredns"
+    namespace = "kube-system"
+  }
+  data  = yamldecode(file("../../../platform/settings/dns.yaml")).data
+  force = true
+}
+
 module "argocd" {
+  depends_on    = [kubernetes_config_map_v1_data.dns]
   source        = "../../modules/argocd-bootstrap"
   chart_version = "10.20.13"
   values        = file("../../../bootstrap/argocd.yaml")

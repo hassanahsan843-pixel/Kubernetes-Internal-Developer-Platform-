@@ -20,3 +20,5 @@ __pycache__/
 .ruff_cache/
 .task/
 .tmp/
+# The cluster provider leaves administrator access here.
+infrastructure/terraform/live/**/*-config
