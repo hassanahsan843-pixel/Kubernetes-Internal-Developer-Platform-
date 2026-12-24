@@ -54,7 +54,7 @@ grafana:
       preinstall_disabled: true
       disable_plugins: cloudwatch,elasticsearch,grafana-azure-monitor-datasource,grafana-postgresql-datasource,grafana-pyroscope-datasource,influxdb,jaeger,mssql,mysql,opentsdb,stackdriver,zipkin
     analytics: {check_for_updates: false, check_for_plugin_updates: false, reporting_enabled: false}
-  resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 384Mi}}
+  resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 640Mi}}
 # These checks need a certificate that a job writes into the cluster, which Argo CD would
 # undo. Argo CD already refuses rules that the cluster cannot read.
 prometheusOperator:
