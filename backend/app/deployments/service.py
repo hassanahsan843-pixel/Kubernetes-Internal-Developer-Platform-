@@ -30,6 +30,7 @@ from app.environments.cluster import Unreachable
 from app.environments.models import Environment
 from app.pipelines import evidence
 from app.pipelines.models import Artifact
+from app.reliability import incidents
 from app.templates.models import Template, TemplateVersion
 
 log = logging.getLogger(__name__)
@@ -114,6 +115,8 @@ class _Step:
             if state == "awaiting_approval":
                 session.add(Approval(deployment_id=current.id, requested_by=current.requested_by))
             move(session, current, state, message, **fields)
+            place = session.get(ServiceEnvironment, self.place.id)
+            incidents.after_release(session, current, place, self.service, self.environment)
 
     def wait(self, observation: str, *, contact: bool = True, gates=None) -> float:
         """Note what was seen. Returns how long this state has been watched in total."""

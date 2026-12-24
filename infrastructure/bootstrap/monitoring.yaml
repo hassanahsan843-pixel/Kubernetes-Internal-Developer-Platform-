@@ -1,4 +1,5 @@
-# Prometheus and Grafana. Alerting arrives with G8.
+# Prometheus and Grafana. The platform reads the alerts from Prometheus and turns them into
+# incidents, so there is no Alertmanager.
 alertmanager: {enabled: false}
 nodeExporter: {enabled: false}
 defaultRules: {create: false}
@@ -19,6 +20,7 @@ prometheus:
     podMonitorSelectorNilUsesHelmValues: false
     serviceMonitorSelectorNilUsesHelmValues: false
     scrapeConfigSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
     resources: {requests: {cpu: 100m, memory: 300Mi}, limits: {memory: 800Mi}}
 grafana:
   defaultDashboardsEnabled: false

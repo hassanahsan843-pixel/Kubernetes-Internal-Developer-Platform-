@@ -10,6 +10,8 @@ import { DeploymentDetails, Deployments } from "../features/Deployments";
 import { Environments, ResourceExplorer } from "../features/Environments";
 import { Infrastructure, InfrastructureRequest, NewInfrastructure } from "../features/Infrastructure";
 import { Monitoring, ServiceMonitoring, TracePage } from "../features/Monitoring";
+import { IncidentDetails, Incidents, NewIncident } from "../features/Incidents";
+import { NewObjective, ObjectiveDetails, Objectives } from "../features/Objectives";
 import { Login } from "../features/Login";
 import { PipelineRun, Pipelines } from "../features/Pipelines";
 import { RegisterApplication } from "../features/RegisterApplication";
@@ -22,7 +24,7 @@ import { useMutation } from "@tanstack/react-query";
 
 const TITLES: [string, string][] = [
   ["/applications", "Applications"], ["/teams", "Teams"], ["/audit", "Audit log"],
-  ["/pipelines", "Pipelines"], ["/deployments", "Deployments"], ["/environments", "Environments"], ["/infrastructure", "Infrastructure"], ["/monitoring", "Monitoring"], ["/services", "Resources"], ["/templates", "Templates"], ["/creations", "Create a service"], ["/settings", "Settings"], ["/login", "Sign in"], ["/", "Overview"],
+  ["/pipelines", "Pipelines"], ["/deployments", "Deployments"], ["/environments", "Environments"], ["/infrastructure", "Infrastructure"], ["/monitoring", "Monitoring"], ["/objectives", "Objectives"], ["/incidents", "Incidents"], ["/services", "Resources"], ["/templates", "Templates"], ["/creations", "Create a service"], ["/settings", "Settings"], ["/login", "Sign in"], ["/", "Overview"],
 ];
 
 export function App() {
@@ -58,6 +60,8 @@ function Shell({ me }: { me: Me }) {
     ["/deployments", "Deployments", can(me, "catalog.read")],
     ["/environments", "Environments", can(me, "catalog.read")],
     ["/monitoring", "Monitoring", can(me, "catalog.read")],
+    ["/objectives", "Objectives", can(me, "catalog.read")],
+    ["/incidents", "Incidents", can(me, "catalog.read")],
     ["/infrastructure", "Infrastructure", can(me, "catalog.read")],
     ["/templates", "Templates", can(me, "catalog.read")],
     ["/teams", "Teams", can(me, "catalog.read")],
@@ -110,6 +114,12 @@ function Shell({ me }: { me: Me }) {
               <Route path="/services/:id/environments/:environment/monitoring" element={<ServiceMonitoring />} />
               <Route path="/services/:id/environments/:environment/traces/:trace" element={<TracePage />} />
               <Route path="/monitoring" element={<Monitoring me={me} />} />
+              <Route path="/objectives" element={<Objectives me={me} />} />
+              <Route path="/objectives/new" element={<NewObjective />} />
+              <Route path="/objectives/:id" element={<ObjectiveDetails />} />
+              <Route path="/incidents" element={<Incidents me={me} />} />
+              <Route path="/incidents/new" element={<NewIncident />} />
+              <Route path="/incidents/:id" element={<IncidentDetails />} />
               <Route path="/infrastructure" element={<Infrastructure me={me} />} />
               <Route path="/infrastructure/new" element={<NewInfrastructure />} />
               <Route path="/infrastructure/requests/:id" element={<InfrastructureRequest />} />

@@ -2,8 +2,9 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { Empty, Field, Loaded, Problem, Table, Title } from "../components/ui";
-import { get } from "../lib/api";
+import { ApiError, get } from "../lib/api";
 import { useSubmit } from "../lib/useSubmit";
+import { Delivery } from "./Delivery";
 
 type State =
   | "validating" | "awaiting_approval" | "committing" | "syncing" | "progressing" | "verifying" | "rolling_back"
@@ -158,6 +159,7 @@ export function Deployments() {
           );
         }}
       </Loaded>
+      <Delivery />
     </>
   );
 }
@@ -187,7 +189,7 @@ export function DeploymentDetails() {
             <dt>Strategy</dt><dd>{STRATEGIES[item.strategy]}</dd>
             <dt>Settings</dt><dd>{item.config_version ? `Version ${item.config_version}` : "Defaults"}</dd>
             <dt>Requested by</dt><dd>{item.requested_by}{item.note && `: ${item.note}`}</dd>
-            {item.override_reason && <><dt>Tried again because</dt><dd>{item.override_reason}</dd></>}
+            {item.override_reason && <><dt>Exception</dt><dd>{item.override_reason}</dd></>}
             {item.approval?.decided_by && (
               <><dt>{item.approval.decision === "approved" ? "Approved by" : "Rejected by"}</dt><dd>{item.approval.decided_by}{item.approval.comment && `: ${item.approval.comment}`}</dd></>
             )}
@@ -241,6 +243,11 @@ function Actions({ item }: { item: Detail }) {
     const comment = new FormData(event.currentTarget).get("comment");
     post(`/approvals/${item.approval!.id}/decision`, { decision: button.value, comment });
   };
+  const budget = submit.error instanceof ApiError && submit.error.code.startsWith("error_budget");
+  const except = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    post(`/deployments/${item.id}/promote`, { override_reason: new FormData(event.currentTarget).get("reason") });
+  };
   const undo = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     post(`/deployments/${item.id}/rollback`, { reason: new FormData(event.currentTarget).get("reason") });
@@ -266,12 +273,20 @@ function Actions({ item }: { item: Detail }) {
         </form>
       ) : (
         <div className="flex flex-wrap gap-3 empty:hidden">
-          {may("promote") && <button className="button primary" disabled={submit.isPending} onClick={() => post(`/deployments/${item.id}/promote`, {})}>Deploy this image to {item.next_environment}</button>}
+          {may("promote") && !budget && <button className="button primary" disabled={submit.isPending} onClick={() => post(`/deployments/${item.id}/promote`, {})}>Deploy this image to {item.next_environment}</button>}
           {may("rollback") && <button className="button" onClick={() => setUndoing(true)}>{item.finished_at ? "Roll back" : "Stop and roll back"}</button>}
           {may("cancel") && <button className="button" disabled={submit.isPending} onClick={() => post(`/deployments/${item.id}/cancel`)}>Cancel request</button>}
         </div>
       )}
       <Problem error={submit.error} />
+      {budget && (
+        <form onSubmit={except} className="max-w-lg space-y-3">
+          <Field label="Reason for an exception" hint="Only a site reliability engineer can allow one. It is recorded in the audit log.">
+            {(id, hint) => <input id={id} aria-describedby={hint} name="reason" className="field" required minLength={3} maxLength={500} />}
+          </Field>
+          <button className="button" disabled={submit.isPending}>Deploy to {item.next_environment} anyway</button>
+        </form>
+      )}
     </div>
   );
 }

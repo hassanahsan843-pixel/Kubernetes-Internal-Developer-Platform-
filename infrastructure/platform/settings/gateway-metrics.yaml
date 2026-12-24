@@ -1,0 +1,31 @@
+# What visitors got, counted at the gateway. A service that is down cannot count this itself.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata: {name: gateway, namespace: envoy-gateway-system}
+spec:
+  selector: {matchLabels: {app.kubernetes.io/name: envoy, app.kubernetes.io/component: proxy}}
+  podMetricsEndpoints:
+    - port: metrics
+      path: /stats/prometheus
+      interval: 15s
+      metricRelabelings:
+        # The gateway has thousands of numbers. These are the ones in use.
+        - {sourceLabels: [__name__], action: keep, regex: "envoy_cluster_upstream_rq_(xx|time_bucket|time_count|time_sum)"}
+        - {sourceLabels: [envoy_cluster_name], action: keep, regex: "httproute/.+"}
+---
+# No request fails at a service that nobody visits right now, so its pods are watched as well.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata: {name: service-down, namespace: monitoring}
+spec:
+  groups:
+    - name: service-down
+      interval: 15s
+      rules:
+        - alert: ServiceDown
+          expr: |
+            sum by (namespace) (kube_replicaset_spec_replicas{namespace=~".+-(dev|staging|production)"}) > 0
+            unless sum by (namespace) (kube_pod_status_ready{condition="true"} == 1) > 0
+          for: 1m
+          labels: {burn: down}
+          annotations: {summary: No pod is ready to answer}
