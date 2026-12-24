@@ -76,8 +76,11 @@ def cases():
     yield case("a healthy service", WEB, web(steady, none), [(120, []), (500, [])],
                [(120, "slo:error_ratio:rate1h", 0)])  # fmt: skip
     yield case("an outage", WEB, outage, [
-        (120, []), (122, ["fast", "medium", "slow"]), (137, ["medium", "slow"])
+        (120, []), (122, ["fast", "medium", "slow"]), (137, ["slow"])
     ], [(130, "slo:error_ratio:rate5m", 1)])  # fmt: skip
+    # The same outage, but afterwards nobody visits. That does not prove a recovery.
+    silence = web(f"0+{RATE}x120 {120 * RATE}x410", f"0x120 0+{RATE}x10 {10 * RATE}x400")
+    yield case("an outage and then silence", WEB, silence, [(137, ["medium", "slow"])])
     # 1 in 100 fails: ten times the budget. That is over 6 and under 14.4.
     yield case("a tenth too fast for the fast alert", WEB, web("0+594x600", "0+6x600"),
                [(400, ["medium", "slow"])], [(400, "slo:error_ratio:rate6h", 0.01)])  # fmt: skip

@@ -228,6 +228,16 @@ def test_rules_reach_git_once(live, db):
     assert live.place.id not in service.unpublished(db)
 
 
+def test_an_updated_platform_renews_its_rules(live, db, monkeypatch):
+    from app.workers import jobs
+
+    asked = []
+    monkeypatch.setattr(jobs, "enqueue_rules", lambda session, place: asked.append(place))
+    objective(live)
+    jobs.renew_rules()
+    assert live.place.id in asked
+
+
 def test_numbers_are_kept_by_the_hour_and_never_shrink(live, prom, db):
     identifier = objective(live).json()["id"]
     now = datetime.now(UTC).replace(minute=30, second=0, microsecond=0)
