@@ -17,11 +17,12 @@ from releases import kube, note, results, run
 from reliability import ask
 
 GIB = 2**30
+REQUESTS = "kube_pod_container_resource_requests"
 COLUMNS = {
     "cpu_used": ("container_cpu_usage_seconds_total", ',container!=""', "counter", 3600),
-    "cpu_requested": ("kube_pod_container_resource_requests", ',resource="cpu"', "gauge", 1),
+    "cpu_requested": (REQUESTS, ',resource="cpu"', "gauge", 1),
     "memory_used": ("container_memory_working_set_bytes", ',container!=""', "gauge", GIB),
-    "memory_requested": ("kube_pod_container_resource_requests", ',resource="memory"', "gauge", GIB),
+    "memory_requested": (REQUESTS, ',resource="memory"', "gauge", GIB),
     "received": ("container_network_receive_bytes_total", "", "counter", GIB),
     "sent": ("container_network_transmit_bytes_total", "", "counter", GIB),
 }  # fmt: skip
@@ -54,8 +55,11 @@ def by_hand(kind, series, alive, end):
             total += grown * (1 + missing / covered) if covered else 0
             continue
         if labels["__name__"].startswith("kube_"):
-            values = [(at, v) for at, v in values if round(at) in alive.get(labels["pod"], ())]
-        for (at, v), (after, _) in zip(values, values[1:] + [(end.timestamp(), 0)], strict=False):
+            ran = alive.get(labels["pod"], ())
+            seen = [(at, v) for at, v in values if round(at) in ran]
+        else:
+            seen = values
+        for (at, v), (after, _) in zip(seen, seen[1:] + [(end.timestamp(), 0)], strict=False):
             total += v * min(after - at, 60) / 3600
     return total
 
@@ -109,8 +113,9 @@ def suggestion(service):
     before = person.call("GET", path)[1]["current"]["version"]
     status, done = person.call("POST", f"/analytics/recommendations/{one['id']}/accept")
     current = person.call("GET", path)[1]["current"]
-    note("accepting it makes a new version of the settings", status == 200
-         and current["version"] == before + 1 == done["config_version"], current["note"])  # fmt: skip
+    saved = current["version"] == before + 1 == done["config_version"]
+    note("accepting it makes a new version of the settings", status == 200 and saved,
+         current["note"])  # fmt: skip
 
 
 if __name__ == "__main__":
