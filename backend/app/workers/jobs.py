@@ -32,6 +32,7 @@ from app.pipelines.models import PipelineRun, WebhookDelivery
 from app.reliability import service as reliability
 from app.security import service as security
 from app.upgrades import service as upgrades
+from app.usage import service as usage
 
 log = logging.getLogger(__name__)
 MAX_ATTEMPTS = 5
@@ -305,6 +306,18 @@ def tend_exceptions(timestamp: int) -> None:
         if get_settings().github_available:
             for item in security.unpublished(session):
                 enqueue_exception(session, item)
+
+
+@jobs.periodic(cron="4 * * * *")
+@jobs.task(name="usage.count", queueing_lock="usage", lock="usage")
+def count_usage(timestamp: int) -> None:
+    """A few minutes after the hour, when its last measurements have arrived."""
+    if get_settings().cluster_url:
+        try:
+            usage.roll_up()
+            usage.advise()
+        except Unreachable as error:
+            log.warning("usage not counted: %s", error)  # the next run catches up
 
 
 @jobs.periodic(cron="17 3 * * *")

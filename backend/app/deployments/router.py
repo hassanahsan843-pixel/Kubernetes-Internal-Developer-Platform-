@@ -697,9 +697,16 @@ def set_config(service_id: uuid.UUID, environment: str, body: NewConfig, session
     """Save new settings. They take effect with the next deployment."""
     service, target, _ = _target(session, principal, service_id, environment)
     _allow(principal, session, service, target)
+    version = save_config(session, principal, service, target, body.values, body.note)
+    return _config(session, service, target, version)
+
+
+def save_config(session: Session, principal: Principal, service: Service, target: Environment,
+                values: dict, note: str) -> ConfigVersion:  # fmt: skip
+    """The caller has checked that this person may do it."""
     worker = is_worker(session, service)
     try:
-        effective = chart.merged(target.slug, worker, body.values)
+        effective = chart.merged(target.slug, worker, values)
     except (ValidationError, TypeError) as error:
         first = error.errors()[0] if isinstance(error, ValidationError) else {}
         where = ".".join(str(part) for part in first.get("loc", ()))
@@ -715,13 +722,13 @@ def set_config(service_id: uuid.UUID, environment: str, body: NewConfig, session
     )  # fmt: skip
     # Only what the team changed. Defaults keep applying to the rest.
     version = ConfigVersion(
-        service_environment_id=place.id, version=(last or 0) + 1, values=body.values,
-        note=body.note, created_by=principal.user.id,
+        service_environment_id=place.id, version=(last or 0) + 1, values=values,
+        note=note, created_by=principal.user.id,
     )  # fmt: skip
     session.add(version)
     session.flush()
     session.refresh(version)
     record(session, principal.user, "config.changed", "environment", place.namespace,
-           after={"version": version.version, "note": body.note,
-                  "settings": sorted(body.values)})  # fmt: skip
-    return _config(session, service, target, version)
+           after={"version": version.version, "note": note,
+                  "settings": sorted(values)})  # fmt: skip
+    return version

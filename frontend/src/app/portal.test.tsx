@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { line, round } from "../components/Chart";
+import { money } from "../features/Costs";
 import { lasted } from "../features/Incidents";
 import { arrange } from "../features/Monitoring";
 import { old } from "../features/Security";
@@ -552,4 +553,48 @@ test("a secret is sent once and never shown again", async () => {
   await screen.findByText("Still version 1");
   expect(screen.queryByRole("button")?.textContent).not.toBe("Remove");
   expect(screen.queryByLabelText("Value")).toBeNull();
+});
+
+const RATES = { currency: "USD", cpu_core_hour: "0.03", memory_gib_hour: "0.004", storage_gib_month: "0.1", sent_gib: "0.09", valid_from: "2000-01-01T00:00:00Z", set_by: null };
+const USE = {
+  service_id: "s1", service: "shop-api", team: "Payments", environment: "dev", cpu_used: 1, cpu_requested: 8.4, memory_used: 12, memory_requested: 16,
+  storage: 0, received: 0.1, sent: 0.2, cost: 0.316,
+};
+const ADVICE = {
+  id: "r1", service_id: "s1", service: "shop-api", environment: "dev", rule: "memory-risk", evidence: "Uses 180 MB.", suggestion: "Raise the memory limit to 288 MB.",
+  status: "open", decided_by: null, comment: "", config_version: null, can_accept: true, can_dismiss: true,
+};
+function costs(resources: object, advice: object[] = [], quotas: object = { known: true, items: [] }) {
+  replies["GET /analytics/resources"] = { body: { days: 7, hours: 168, measured: 1, rates: RATES, mixed_currencies: false, items: [USE], by_day: [], ...resources } };
+  replies["GET /analytics/recommendations"] = { body: advice };
+  replies["GET /analytics/quotas"] = { body: quotas };
+}
+
+test("money is readable, however little it is", () => {
+  expect([money(0, "USD"), money(12.345, "USD"), money(0.0123, "EUR"), money(0.00001, "USD")]).toEqual(["$0.00", "$12.35", "€0.0123", "under $0.0001"]);
+});
+
+test("an estimate says when part of the time was not measured", async () => {
+  costs({ measured: 0.4 }, [], { known: false, items: [] });
+  open("/costs");
+  await screen.findByText(/Only 40% of this time was measured/);
+  expect(screen.getByText(/an estimate, not a bill/)).toBeTruthy();
+  await screen.findByText(/nobody knows how much is used now/);
+  expect(screen.getByText(/Nobody has set real ones yet/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Set new prices" })).toBeNull(); // this person may not
+});
+
+test("a suggestion is accepted, or turned down with a reason", async () => {
+  costs({}, [ADVICE], { known: true, items: [{ service_id: "s1", service: "shop-api", environment: "dev", resource: "pods", used: 9, limit: 10 }] });
+  replies["POST /analytics/recommendations/r1/accept"] = { body: ADVICE };
+  replies["POST /analytics/recommendations/r1/dismiss"] = { body: ADVICE };
+  const user = open("/costs");
+  await screen.findByText("90%, nearly full");
+  await user.click(await screen.findByRole("button", { name: "Turn it down" }));
+  await user.type(screen.getByLabelText("Why not?"), "Only a test");
+  await user.click(screen.getByRole("button", { name: "Turn it down" }));
+  await waitFor(() => expect(sent.find((s) => s.path.endsWith("/dismiss"))?.body).toEqual({ comment: "Only a test" }));
+  await user.click(screen.getByRole("button", { name: "Back" }));
+  await user.click(screen.getByRole("button", { name: "Change the settings" }));
+  await waitFor(() => expect(sent.some((s) => s.path.endsWith("/accept"))).toBe(true));
 });
