@@ -81,6 +81,11 @@ def cases():
     # The same outage, but afterwards nobody visits. That does not prove a recovery.
     silence = web(f"0+{RATE}x120 {120 * RATE}x410", f"0x120 0+{RATE}x10 {10 * RATE}x400")
     yield case("an outage and then silence", WEB, silence, [(137, ["medium", "slow"])])
+    # Repaired, ten minutes of good answers, and then nobody visits. The outage stays over.
+    quiet = web(f"0+{RATE}x120 {120 * RATE}x10 {120 * RATE}+{RATE}x10 {130 * RATE}x390",
+                f"0x120 0+{RATE}x10 {10 * RATE}x400")  # fmt: skip
+    yield case("a repair and then silence", WEB, quiet, [
+        (140, ["slow"]), (149, ["slow"]), (155, ["slow"]), (165, ["slow"])])  # fmt: skip
     # 1 in 100 fails: ten times the budget. That is over 6 and under 14.4.
     yield case("a tenth too fast for the fast alert", WEB, web("0+594x600", "0+6x600"),
                [(400, ["medium", "slow"])], [(400, "slo:error_ratio:rate6h", 0.01)])  # fmt: skip
