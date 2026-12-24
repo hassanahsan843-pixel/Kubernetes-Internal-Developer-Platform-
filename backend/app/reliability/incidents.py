@@ -191,10 +191,13 @@ def after_alerts(session: Session, found: dict[str, list[dict]]) -> None:
     seen = set()
     for place, service, environment in rows:
         alerts = sorted(found[place.namespace], key=lambda a: IMPACT.get(a["burn"], 2))
+        still = {a["name"] for a in alerts}
         urgent = [a for a in alerts if a["burn"] != "slow"]
         incident = current(session, place.id)
-        if incident and not set(incident.alerts) & {a["name"] for a in alerts if a not in urgent}:
-            # The slow alert goes on for hours after an outage. It must not hide the recovery.
+        # The slow alert goes on for hours after an outage. It must not hide the recovery, so it
+        # only counts by itself: for something new, or for an incident that is nothing else.
+        others = incident and [n for n in incident.alerts if not n.startswith("slow")]
+        if urgent or (incident and (others or not incident.alerts)):
             alerts = urgent
         if not alerts:
             continue
@@ -218,7 +221,7 @@ def after_alerts(session: Session, found: dict[str, list[dict]]) -> None:
                 worsen(session, incident, severity(
                     service.tier, environment.requires_approval, IMPACT.get(alert["burn"], 2)),
                     alert["summary"])  # fmt: skip
-        for name in set(incident.alerts) - set(names):
+        for name in set(incident.alerts) - still:
             note(session, incident, "alert", f"No longer firing: {name}")
         if incident.alerts != names:
             incident.alerts = names

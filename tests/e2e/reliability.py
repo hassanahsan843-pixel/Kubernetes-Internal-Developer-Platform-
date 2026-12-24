@@ -40,8 +40,12 @@ class Production(Lane):
 
     def __init__(self, service):
         super().__init__(service, "production", "canary")
+        # Changing the strategy of a running service would interrupt it, so the platform refuses.
+        known = self.place()["known_good"]
+        if known:
+            self.strategy = self.get(known["id"])["strategy"]
         self.owner = self.person  # changes the settings of the service
-        self.person, self.approver = Person("sre"), Person("platform")
+        self.person, self.approver = Person("sre"), Person("devops")
 
     def start(self, fault=""):
         self.person, engineer = self.owner, self.person
@@ -138,8 +142,8 @@ def outage(lane, slo, kind):
 
 def close(lane, incident, severity):
     lane.expect(200, "POST", f"{incident}/transition", {"state": "resolved"})
-    status, reply = lane.person.call("POST", f"{incident}/transition", {"state": "closed"})
-    if severity <= 2:
+    if severity <= 2:  # a lesser one may be closed without a report
+        status, reply = lane.person.call("POST", f"{incident}/transition", {"state": "closed"})
         note("a serious incident needs its report", status in (409, 422), f"{status} {reply}")
     text = lane.expect(200, "GET", f"{incident}/report")["text"]
     status, reply = lane.person.call("PUT", f"{incident}/report", {"text": text})

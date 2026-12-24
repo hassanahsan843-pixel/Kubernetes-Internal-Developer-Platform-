@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import sys
 
 import procrastinate
@@ -7,7 +8,7 @@ from prometheus_client import start_http_server
 from app.core import telemetry
 from app.core.config import Settings, get_settings
 from app.core.context import configure_logging
-from app.workers.jobs import jobs
+from app.workers.jobs import jobs, renew_rules
 
 
 async def main(queues: list[str]) -> None:
@@ -24,6 +25,9 @@ async def main(queues: list[str]) -> None:
 
 async def _run(app: procrastinate.App, settings: Settings, queues: list[str]) -> None:
     async with app.open_async():
+        if "default" in queues and settings.github_available:
+            with contextlib.suppress(procrastinate.exceptions.AlreadyEnqueued):
+                await renew_rules.defer_async()
         await app.run_worker_async(
             queues=queues,
             # Most jobs wait for something outside. Terraform needs a lot of memory each time.
