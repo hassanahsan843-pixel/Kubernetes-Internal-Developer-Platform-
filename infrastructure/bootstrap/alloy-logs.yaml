@@ -11,7 +11,9 @@ rbac:
 alloy:
   enableReporting: false
   mounts: {varlog: true}
-  resources: {requests: {cpu: 20m, memory: 64Mi}, limits: {memory: 192Mi}}
+  # The program file alone needs over 100 MB to run from memory. With less, the system throws it
+  # out and reads it from disk again without a pause, which slows down the whole computer.
+  resources: {requests: {cpu: 20m, memory: 96Mi}, limits: {memory: 448Mi}}
   configMap:
     content: |
       discovery.kubernetes "pods" {
@@ -39,7 +41,7 @@ alloy:
         rule {
           source_labels = ["__meta_kubernetes_namespace", "__meta_kubernetes_pod_name", "__meta_kubernetes_pod_uid", "__meta_kubernetes_pod_container_name"]
           regex         = "(.+);(.+);(.+);(.+)"
-          replacement   = "/var/log/pods/$1_$2_$3/$4/*.log"
+          replacement   = "/var/log/pods/${1}_${2}_${3}/${4}/*.log"
           target_label  = "__path__"
         }
       }
