@@ -8,6 +8,8 @@ autoscaling: {enabled: false, min: 2, max: 10, cpuPercent: 70, scaleDownSeconds:
 hostname: ""       # Required for web
 resources: {}      # Requests and limits are required
 env: {}            # Plain settings. Never secrets: these values are stored in Git
+secrets: {}        # Names of secrets and their versions in Vault, for example {API_KEY: 3}
+previousSecrets: {}  # What the release before used. Its pods may still start during this one
 deadlineSeconds: 120  # How long new pods may take to become ready
 canary:
   steps: [25, 50]

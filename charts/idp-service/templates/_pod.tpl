@@ -6,6 +6,10 @@
 {{- define "idp-service.kind" -}}
 {{- if has (include "idp-service.strategy" .) (list "canary" "bluegreen") }}Rollout{{ else }}Deployment{{ end }}
 {{- end }}
+{{/* A changed secret has a new name, so it reaches a service through a release and never by surprise. */}}
+{{- define "idp-service.secretName" -}}
+{{ .root.Release.Name }}-{{ toJson .set | sha256sum | trunc 10 }}
+{{- end }}
 {{/* The pod is the same however it is rolled out. */}}
 {{- define "idp-service.pod" -}}
 metadata:
@@ -32,6 +36,9 @@ spec:
         {{- if not (hasKey $env "OTEL_EXPORTER_OTLP_ENDPOINT") }}
         - {name: OTEL_EXPORTER_OTLP_ENDPOINT, value: {{ .Values.telemetry | quote }}}
         {{- end }}
+      {{- with .Values.secrets }}
+      envFrom: [{secretRef: {name: {{ include "idp-service.secretName" (dict "root" $ "set" .) }}}}]
+      {{- end }}
       resources: {{ toJson .Values.resources }}
       securityContext:
         allowPrivilegeEscalation: false

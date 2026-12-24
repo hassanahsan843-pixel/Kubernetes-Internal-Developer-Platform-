@@ -25,6 +25,7 @@ spec:
     - {group: "gateway.networking.k8s.io", kind: HTTPRoute}
     - {group: "gateway.envoyproxy.io", kind: BackendTrafficPolicy}
     - {group: "monitoring.coreos.com", kind: PodMonitor}
+    - {group: "external-secrets.io", kind: ExternalSecret}
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
@@ -48,6 +49,7 @@ spec:
     - {group: "gateway.networking.k8s.io", kind: HTTPRoute}
     - {group: "gateway.envoyproxy.io", kind: BackendTrafficPolicy}
     - {group: "monitoring.coreos.com", kind: PodMonitor}
+    - {group: "external-secrets.io", kind: ExternalSecret}
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
@@ -71,6 +73,7 @@ spec:
     - {group: "gateway.networking.k8s.io", kind: HTTPRoute}
     - {group: "gateway.envoyproxy.io", kind: BackendTrafficPolicy}
     - {group: "monitoring.coreos.com", kind: PodMonitor}
+    - {group: "external-secrets.io", kind: ExternalSecret}
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet

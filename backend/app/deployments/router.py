@@ -34,6 +34,7 @@ from app.pipelines.models import Artifact, PipelineRun
 from app.reliability import slo
 from app.reliability.models import Slo
 from app.reliability.service import budgets
+from app.secrets.service import current as current_secrets
 from app.users.models import User
 from app.workers.jobs import enqueue_deployment
 
@@ -473,6 +474,7 @@ def _start(session: Session, principal: Principal, service: Service, environment
             effective, service=service.slug, environment=environment.slug,
             worker=is_worker(session, service), image=f"{artifact.image}@{artifact.digest}",
             commit=artifact.commit_sha, release=str(deployment.id),
+            secrets=current_secrets(session, place.id), previous_secrets=_used(session, place),
         ) if artifact.status == "verified" else {}  # fmt: skip
         deployment.release = {"chart": get_settings().chart_commit, "values": values,
                               "settings": effective.model_dump()}  # fmt: skip
@@ -492,6 +494,12 @@ def _start(session: Session, principal: Principal, service: Service, environment
                   "override": override, "rollback": bool(rollback_of)})  # fmt: skip
     enqueue_deployment(session, deployment.id)
     return Summary(**_summary(_load(session, principal, deployment.id)))
+
+
+def _used(session: Session, place: ServiceEnvironment) -> dict[str, int]:
+    """The secrets of the release that works now."""
+    good = session.get(Deployment, place.known_good_id) if place.known_good_id else None
+    return good.release["values"].get("secrets", {}) if good else {}
 
 
 @router.post("/deployments", status_code=202)
