@@ -167,10 +167,16 @@ def main():
     lost = sum(code != 401 for code in codes)
     note("upgrade loses no request", len(codes) > 50 and not lost, f"{lost} of {len(codes)}")
 
+    kube("patch", "secret", "idp-platform", "-n", SPACE, "-p", json.dumps(
+        {"stringData": {"IDP_OIDC_CLIENT_SECRET": "changed by hand"}}))  # fmt: skip
+    time.sleep(5)
+    held = json.loads(kube("get", "secret", "idp-platform", "-n", SPACE, "-o", "json").stdout)
+    held = base64.b64decode(held["data"]["IDP_OIDC_CLIENT_SECRET"]).decode()
+    note("a secret changed by hand is put right", held == values["IDP_OIDC_CLIENT_SECRET"])
+
     # A release whose migration cannot finish must leave the running version alone.
     before = len(codes)
-    kube("patch", "secret", "idp-platform", "-n", SPACE, "-p", json.dumps(
-        {"stringData": {"IDP_MIGRATION_URL": f"postgresql://idp_owner:wrong{at}"}}))  # fmt: skip
+    sql("ALTER ROLE idp_owner PASSWORD 'changed'")
     failed = install("--set-string", "settings.IDP_SESSION_HOURS=10", check=False, wait="45s")
     hours = kube("get", "deploy", "idp-api", "-n", SPACE, "-o", "json").stdout
     note("failed migration stops the release", failed.returncode != 0 and '"10"' not in hours)
