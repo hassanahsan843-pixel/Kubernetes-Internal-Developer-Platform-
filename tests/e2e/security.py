@@ -20,6 +20,8 @@ import uuid
 from releases import ROOT, Lane, Traffic, kube, note, results, run
 
 NAME = "ROTATION_TEST"
+PORTAL = "ghcr.io/hassanahsan843-pixel/idp-portal@sha256:" \
+    "3b7eac3cee92af597ac7dadbc422866f14fcbd1f37628088c2dd5a68a898ca54"  # fmt: skip
 PYTHON = "/srv/.venv/bin/python"
 
 
@@ -60,9 +62,9 @@ def policies(lane):
         "require-resources": lambda s, c: c["resources"].pop("limits"),
         "require-probes": lambda s, c: c.pop("readinessProbe"),
         "allowed-registries": lambda s, c: c.update(image="docker.io/library/nginx:latest"),
-        # Really exists, but the platform's pipeline never signed it.
-        "verify-signature": lambda s, c: c.update(
-            image="ghcr.io/hassanahsan843-pixel/idp-sample-api@sha256:" + "0" * 64),
+        # The platform's own portal: a real, signed image in an allowed place, but not from the
+        # pipeline for services.
+        "verify-signature": lambda s, c: c.update(image=PORTAL),
     }  # fmt: skip
     for policy, change in changes.items():
         bad = copy.deepcopy(pod)

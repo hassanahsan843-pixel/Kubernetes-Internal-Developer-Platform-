@@ -5,7 +5,7 @@ kind: ValidatingPolicy
 metadata: {name: require-non-root}
 spec:
   failurePolicy: Fail
-  validationActions: [Audit]
+  validationActions: [Deny]
   matchConstraints:
     namespaceSelector: {matchExpressions: [{key: idp/service, operator: Exists}]}
     resourceRules:
@@ -29,7 +29,7 @@ kind: ValidatingPolicy
 metadata: {name: deny-privileged}
 spec:
   failurePolicy: Fail
-  validationActions: [Audit]
+  validationActions: [Deny]
   matchConstraints:
     namespaceSelector: {matchExpressions: [{key: idp/service, operator: Exists}]}
     resourceRules:
@@ -55,7 +55,7 @@ kind: ValidatingPolicy
 metadata: {name: require-resources}
 spec:
   failurePolicy: Fail
-  validationActions: [Audit]
+  validationActions: [Deny]
   matchConstraints:
     namespaceSelector: {matchExpressions: [{key: idp/service, operator: Exists}]}
     resourceRules:
@@ -75,7 +75,7 @@ kind: ValidatingPolicy
 metadata: {name: require-probes}
 spec:
   failurePolicy: Fail
-  validationActions: [Audit]
+  validationActions: [Deny]
   matchConstraints:
     namespaceSelector: {matchExpressions: [{key: idp/service, operator: Exists}]}
     resourceRules:
@@ -91,7 +91,7 @@ kind: ValidatingPolicy
 metadata: {name: allowed-registries}
 spec:
   failurePolicy: Fail
-  validationActions: [Audit]
+  validationActions: [Deny]
   matchConstraints:
     namespaceSelector: {matchExpressions: [{key: idp/service, operator: Exists}]}
     resourceRules:
