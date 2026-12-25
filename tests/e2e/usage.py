@@ -35,6 +35,17 @@ def raw(metric, more, namespace, end, seconds=3600):
     return [(s["metric"], [(at, float(v)) for at, v in s["values"]]) for s in found["result"]]
 
 
+def gap(end):
+    """The longest time in this hour without numbers about pods, or about what they use."""
+    longest = 0.0
+    for source in ("kube_node_info", 'container_memory_working_set_bytes{namespace="kube-system"}'):
+        found = ask("query", query=f"{source}[3600s]", time=end.timestamp())["result"]
+        times = {at for series in found for at, _ in series["values"]}
+        times = sorted(times | {end.timestamp() - 3600, end.timestamp()})
+        longest = max(longest, *(b - a for a, b in zip(times, times[1:], strict=False)))
+    return longest
+
+
 def running(namespace, end):
     """For each pod, the times at which it ran."""
     phases = raw("kube_pod_status_phase", ',phase="Running"', namespace, end)
@@ -44,23 +55,30 @@ def running(namespace, end):
 def by_hand(kind, series, alive, end):
     total, start = 0.0, end.timestamp() - 3600
     for labels, values in series:
-        if kind == "counter":
-            grown = sum(max(b - a, 0) if b >= a else b
-                        for (_, a), (_, b) in zip(values, values[1:], strict=False))  # fmt: skip
-            # Between the edge of the hour and the nearest measurement it grew at the same pace.
-            covered = values[-1][0] - values[0][0]
-            step = covered / max(len(values) - 1, 1)
-            missing = sum(gap for gap in (values[0][0] - start, end.timestamp() - values[-1][0])
-                          if gap < 1.1 * step)  # fmt: skip
-            total += grown * (1 + missing / covered) if covered else 0
-            continue
         if labels["__name__"].startswith("kube_"):
             ran = alive.get(labels["pod"], ())
-            seen = [(at, v) for at, v in values if round(at) in ran]
-        else:
-            seen = values
-        for (at, v), (after, _) in zip(seen, seen[1:] + [(end.timestamp(), 0)], strict=False):
-            total += v * min(after - at, 60) / 3600
+            values = [(at, v) for at, v in values if round(at) in ran]
+        if not values:
+            continue
+        times = [at for at, _ in values]
+        step = (times[-1] - times[0]) / (len(values) - 1) if len(values) > 1 else 15
+        if kind == "counter":
+            total += sum(max(b - a, 0) if b >= a else b
+                         for (_, a), (_, b) in zip(values, values[1:], strict=False))  # fmt: skip
+            pace = (values[-1][1] - values[0][1]) / max(times[-1] - times[0], 1)
+            if labels["pod"] in alive and min(alive[labels["pod"]]) - start > 20:
+                total += values[0][1]  # a new pod: it began at zero
+            else:
+                total += pace * min(times[0] - start, step)
+            if end.timestamp() - times[-1] < step:
+                total += pace * (end.timestamp() - times[-1])
+            continue
+        # Between two measurements it is halfway. Each end reaches half a step further.
+        area = sum((a + b) / 2 * (after - at)
+                   for (at, a), (after, b) in zip(values, values[1:], strict=False))  # fmt: skip
+        area += values[0][1] * min(times[0] - start, step / 2)
+        area += values[-1][1] * min(end.timestamp() - times[-1], step / 2)
+        total += area / 3600
     return total
 
 
@@ -76,9 +94,15 @@ def stored(namespace, hour):
 def compare(name, hours):
     now = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
     worst, checked = defaultdict(float), 0
+    ends = {n: now - (n - 1) * timedelta(hours=1) for n in range(1, hours + 1)}
+    gaps = {n: gap(end) for n, end in ends.items()}
+    whole = [n for n, longest in gaps.items() if longest <= 150]
+    for n in sorted(gaps.keys() - set(whole)):
+        print(f"  the hour before {ends[n]:%d %b %H:%M} is left out: Prometheus read nothing for "
+              f"{gaps[n]:.0f} s, so nobody knows the truth")  # fmt: skip
     for environment in ("dev", "staging", "production"):
         namespace = f"{name}-{environment}"
-        for n in range(1, hours + 1):
+        for n in whole:
             hour = now - n * timedelta(hours=1)
             held = stored(namespace, hour)
             if not held:

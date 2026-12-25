@@ -33,8 +33,14 @@ RUNNING = f'on (namespace, pod) (kube_pod_status_phase{{{PLACE},phase="Running"}
 
 
 def _hourly(what: str) -> str:
-    """The average of an hour, looked at once a minute. Times one hour, that is unit-hours."""
-    return f"sum by (namespace, name) (sum_over_time(({what})[1h:1m])) / 60"
+    """The average of an hour, looked at every 15 seconds. Times one hour, that is unit-hours.
+
+    Pods of a release live for seconds, so looking once a minute counts them badly. Moments
+    without numbers do not lower the average, up to a tenth of the hour. A longer silence
+    counts as no use, because the computer was probably off.
+    """
+    seen = "scalar(clamp_min(count_over_time(count(kube_pod_info)[1h:15s]), 216))"
+    return f"sum by (namespace, name) (sum_over_time(({what})[1h:15s])) / {seen}"
 
 
 def _by_pod(what: str) -> str:
@@ -47,7 +53,20 @@ def _requested(resource: str) -> str:
 
 
 def _counted(metric: str, more: str = "") -> str:
-    return f"sum by (namespace, name) ({_by_pod(f'increase({metric}{{{PLACE}{more}}}[1h])')})"
+    """How much a counter grew in an hour.
+
+    Not with increase(): it guesses what happened before the first and after the last measurement,
+    and makes a pod that lived for half a minute a quarter bigger. A pod from before the hour that
+    was not seen when it began counts from its first measurement, a new pod from zero.
+    """
+    series = f"{metric}{{{PLACE}{more}}}"
+    older = (f"on (namespace, pod) (max by (namespace, pod) "
+             f"(max_over_time(kube_pod_start_time{{{PLACE}}}[1h])) < time() - 3600)")  # fmt: skip
+    grown = (
+        f"max_over_time({series}[1h]) - (({series} offset 1h) "
+        f"or (min_over_time({series}[1h]) and {older}) or max_over_time({series}[1h]) * 0)"
+    )
+    return f"sum by (namespace, name) ({_by_pod(grown)})"
 
 
 CLAIMS = "kube_persistentvolumeclaim_resource_requests_storage_bytes"
@@ -55,7 +74,9 @@ QUERIES = {  # column, question, how many of what it answers make one unit
     "cpu_used": (_counted("container_cpu_usage_seconds_total", ',container!=""'), 3600),
     "cpu_requested": (_hourly(_requested("cpu")), 1),
     "memory_used": (
-        _hourly(_by_pod(f'container_memory_working_set_bytes{{{PLACE},container!=""}}')), GIB),
+        # A pod that has ended keeps its last value for five minutes.
+        _hourly(_by_pod(f'container_memory_working_set_bytes{{{PLACE},container!=""}} '
+                        f"and {RUNNING}")), GIB),
     "memory_requested": (_hourly(_requested("memory")), GIB),
     "storage": (_hourly(
         f'label_replace({CLAIMS}{{{PLACE}}}, "name", "$1", "persistentvolumeclaim", "(.*)")'),
