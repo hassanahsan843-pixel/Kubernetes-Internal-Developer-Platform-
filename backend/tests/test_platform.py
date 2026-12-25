@@ -14,7 +14,7 @@ from sqlalchemy import func, select, text
 from app.applications.models import Application
 from app.audit.service import AuditLog, record, verify
 from app.main import app
-from app.workers.jobs import activate_application, enqueue
+from app.workers.jobs import activate_application, clean_expired, enqueue
 from tests.conftest import key, unique
 
 # --- Requests that arrive twice or at the same time ---
@@ -240,3 +240,16 @@ def test_many_people_at_once(signed_in):
             return await asyncio.gather(*(client.get("/api/v1/deployments") for _ in range(200)))
 
     assert {reply.status_code for reply in asyncio.run(crowd())} == {200}
+
+
+def test_old_sessions_are_removed_and_young_ones_stay(signed_in, db, superuser):
+    def left():
+        rows = superuser.execute("SELECT user_id::text FROM sessions").fetchall()
+        return {row[0] for row in rows}
+
+    old, young = signed_in("developer").id, signed_in("developer").id
+    for person, days in ((old, 8), (young, 6)):
+        superuser.execute("UPDATE sessions SET expires_at = now() - make_interval(days => %s)"
+                          " WHERE user_id = %s", [days, person])  # fmt: skip
+    clean_expired(0)
+    assert old not in left() and young in left()

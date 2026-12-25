@@ -30,6 +30,33 @@ jobs:
               template app charts/idp-service -f "$file" --set image="$image" > /dev/null
           done
 
+  security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {contents: read}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false, fetch-depth: 0}
+      - name: Secrets in the whole history
+        run: >-
+          docker run --rm -v "$PWD:/src:ro"
+          ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+          git /src --redact --no-banner
+      - name: Insecure code
+        if: always()
+        run: >-
+          docker run --rm -v "$PWD:/src:ro" -w /src
+          semgrep/semgrep:1.189.0@sha256:2408c330d17e5454690bb878ecbe48161ca20dca131c763128f0dc4b01e27d40
+          semgrep scan --config p/python --config p/typescript --config p/dockerfile
+          --config p/github-actions --config p/terraform --config p/owasp-top-ten
+          --severity ERROR --error --metrics off --disable-version-check
+      - name: Vulnerable dependencies
+        if: always()
+        run: >-
+          docker run --rm -v "$PWD:/src:ro"
+          ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+          fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress /src
+
   backend:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -99,7 +126,7 @@ jobs:
   # not scanned is never signed.
   publish:
     if: github.event_name == 'push'
-    needs: [checks, backend, contract, portal, templates, model]
+    needs: [checks, security, backend, contract, portal, templates, model]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions: {contents: read, packages: write, id-token: write}
