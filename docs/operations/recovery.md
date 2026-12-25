@@ -26,7 +26,7 @@ python scripts/database.py restore 20270101T030000Z.sql.gz
 
 It saves the present state first. If something fails, the platform stays stopped. What happened after the backup is lost, but not what runs: that is in Git and the cluster.
 
-**Check that backups work** with `python scripts/database.py drill`. It restores into an empty server beside the real one and compares every table.
+**Check that backups work** with `python scripts/database.py drill`. It restores into an empty server beside the real one and compares every table. It also checks that no audit entry has disappeared since the backup before.
 
 **The copies are on the same disk.** `python scripts/database.py copy FOLDER` puts them somewhere else. Keep `.env` and `.kube/vault.json` with them, because a restore needs both.
 

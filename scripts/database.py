@@ -4,7 +4,8 @@ Usage: python scripts/database.py backup | list | copy FOLDER | drill | restore 
 
   backup   saves all databases now. The service "backup" also does it once a day
   copy     copies all backups to a folder, best on another disk
-  drill    saves, restores into an empty server beside the real one, and compares every table
+  drill    saves, restores into an empty server beside the real one, and compares every table.
+           Also looks for the last audit entry of the backup before in the real server
   restore  replaces the databases by a backup, after saving what is there now
 
 A backup holds sessions and password hashes. Keep copies where only you can read them.
@@ -79,8 +80,28 @@ def image():
     return run(*COMPOSE, "config", "--images", "postgres").stdout.split()[0]
 
 
+def audit_kept(file):
+    """Whether the audit log still ends the way it did, or goes on from there.
+
+    The hash chain proves that no entry was changed. It cannot show that the last ones are gone.
+    """
+    show = f"gunzip -c '/backups/{file}' | sed -n '/^COPY public.audit_logs /,/^\\\\\\.$/p'"
+    said = run(*COMPOSE, "run", "--rm", "-T", "--no-deps", "--entrypoint", "sh", "backup",
+               "-c", show).stdout  # fmt: skip
+    rows = [line.split("\t") for line in said.splitlines() if "\t" in line]
+    if not rows:
+        return False
+    number, digest = max((int(row[0]), row[-1]) for row in rows)
+    query = f"SELECT hash FROM audit_logs WHERE seq = {number}"
+    found = run(*COMPOSE, "exec", "-T", "postgres", "psql", "-U", "postgres", "-d", "idp",
+                "-Atc", query).stdout.strip()  # fmt: skip
+    print(f"The backup {file} ends with audit entry {number}. Still there: {found == digest}")
+    return found == digest
+
+
 def drill():
     real = [*COMPOSE, "exec", "-T", "postgres"]
+    earlier = files()[-1:]
     before = counts(*real)
     file = backup()
     after = counts(*real)
@@ -104,6 +125,9 @@ def drill():
         low, high = sorted((before.get(name, -1), after.get(name, -1)))
         if not low <= restored.get(name, -1) <= high:
             wrong.append(f"{name}: {restored.get(name)} rows instead of {low} to {high}")
+    if earlier and not audit_kept(earlier[0]):
+        wrong.append("Audit entries are missing or were replaced since the backup before. That is "
+                     "only right if an older backup was restored in between.")  # fmt: skip
     print(f"{len(restored)} tables, {sum(restored.values())} rows, restored in {took:.0f} s")
     print("\n".join(["FAIL", *wrong]) if wrong else "PASS every table is complete")
     sys.exit(bool(wrong))
