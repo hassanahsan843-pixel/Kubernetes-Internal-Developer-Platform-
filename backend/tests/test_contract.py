@@ -31,6 +31,7 @@ def test_no_request_breaks_the_api(case, person):
     cookies = {"idp_session": person.cookies["idp_session"]}
     reply = case.call(headers=headers, cookies=cookies)
     assert reply.status_code != 500, case.as_curl_command()
+    assert b"database_unavailable" not in reply.content, case.as_curl_command()
     if reply.status_code < 300:
         case.validate_response(reply, checks=[response_schema_conformance])
     elif reply.status_code >= 400:
@@ -44,4 +45,10 @@ def test_no_request_breaks_the_api(case, person):
 def test_strangers_get_nothing(case):
     if OPEN.match(case.path):
         return
-    assert case.call().status_code in (401, 403), case.as_curl_command()
+    reply = case.call()
+    if reply.status_code == 422:
+        # Text that is no JSON is refused before anybody asks who sent it. That reveals nothing.
+        assert [e["message"] for e in reply.json()["errors"]] == ["JSON decode error"]
+        return
+    # 405 is the answer to a method that does not exist.
+    assert reply.status_code in (401, 403, 405), case.as_curl_command()

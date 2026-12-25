@@ -39,6 +39,20 @@ jobs:
       - run: docker compose -f compose.test.yaml run --build --rm tests
       - run: docker build backend
 
+  # Generated requests to every address of the API.
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions: {contents: read}
+    strategy:
+      fail-fast: false
+      matrix: {who: [administrator, developer, strangers]}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - run: docker compose -f compose.test.yaml run --build --rm tests sh -c "alembic upgrade head && pytest -q --show-capture=no -p no:cacheprovider tests/test_contract.py -k $WHO"
+        env: {WHO: "${{ matrix.who }}"}
+
   # Trains again from nothing and compares the network with the same one in PyTorch.
   model:
     runs-on: ubuntu-24.04
@@ -84,7 +98,7 @@ jobs:
   # not scanned is never signed.
   publish:
     if: github.event_name == 'push'
-    needs: [checks, backend, portal, templates, model]
+    needs: [checks, backend, contract, portal, templates, model]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions: {contents: read, packages: write, id-token: write}

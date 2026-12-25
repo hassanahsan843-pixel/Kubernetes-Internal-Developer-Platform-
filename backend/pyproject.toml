@@ -21,7 +21,7 @@ pythonpath = ["."]
 
 [tool.coverage.run]
 source = ["app"]
-branch = false
+data_file = "/tmp/.coverage"
 
 [tool.ruff]
 line-length = 100

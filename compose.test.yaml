@@ -21,7 +21,7 @@ services:
     build: {context: backend, target: test}
     image: idp-backend:test
     mem_limit: 768m
-    command: [sh, -c, "ruff format --no-cache --check . && ruff check --no-cache . && alembic upgrade head && pytest -q --show-capture=no -p no:cacheprovider"]
+    command: [sh, -c, "ruff format --no-cache --check . && ruff check --no-cache . && alembic upgrade head && pytest -q --show-capture=no -p no:cacheprovider --ignore tests/test_contract.py --cov --cov-report json:/tmp/coverage.json --cov-report= && python tests/coverage_limits.py /tmp/coverage.json"]
     environment:
       IDP_DATABASE_URL: postgresql://idp_app:test@postgres:5432/idp
       IDP_MIGRATION_URL: postgresql://idp_owner:test@postgres:5432/idp
