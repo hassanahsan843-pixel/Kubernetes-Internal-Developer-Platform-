@@ -50,4 +50,4 @@ A Windows policy blocks some unsigned programs, including Helm and some Python c
 | `task up` and `task down` work twice from clean | Met |
 | No effect on other containers | Met. Other stacks and the default kubectl context were left alone. |
 | Every spike has a recorded answer | Met later: S5 with the first created service in G2, S1 in G12 |
-| Organization, Apps and branch rules exist | **Not met**: needs the account owner |
+| Organization, Apps and branch rules exist | Met later: set up by the owner before G2 |
