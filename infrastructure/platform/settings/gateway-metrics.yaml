@@ -28,4 +28,4 @@ spec:
             unless sum by (namespace) (kube_pod_status_ready{condition="true"} == 1) > 0
           for: 1m
           labels: {burn: down}
-          annotations: {summary: No pod is ready to answer}
+          annotations: {summary: No pod is ready to answer, runbook: docs/operations/incidents.md}

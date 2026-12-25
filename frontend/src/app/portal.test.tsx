@@ -428,8 +428,10 @@ test("an error spike leads to the failed trace and its log line in three clicks"
 test("missing numbers and silent monitoring are never shown as healthy", async () => {
   replies["GET /environments"] = { body: [{ slug: "production", name: "Production", description: "", requires_approval: true }] };
   replies["GET /monitoring"] = { body: [{ service_id: "s1", service: "shop-api", application: "Shop", rate: null, errors: null, p95: null }] };
+  replies["GET /monitoring/missing"] = { body: ["idp-platform"] };
   open("/monitoring");
   await screen.findByText("No data");
+  await screen.findByText(/Not measured for at least 5 minutes: idp-platform/);
   expect(screen.queryByText("No errors")).toBeNull();
   replies["GET /monitoring"] = problem(503, "monitoring_unavailable", "Monitoring does not answer.");
   await client.refetchQueries({ queryKey: ["monitoring"] });

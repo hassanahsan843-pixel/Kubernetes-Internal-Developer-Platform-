@@ -85,7 +85,7 @@ REQUESTS = {
                      ("GET", f"/services/{NOBODY}/environments/dev/deployment"),
                      ("GET", f"/services/{NOBODY}/environments/dev/config"),
                      ("GET", f"/services/{NOBODY}/environments/dev/resources"),
-                     ("GET", "/monitoring?environment=qa"),
+                     ("GET", "/monitoring?environment=qa"), ("GET", "/monitoring/missing"),
                      ("GET", f"/services/{NOBODY}/environments/dev/metrics"),
                      ("GET", f"/services/{NOBODY}/environments/dev/traces"),
                      ("GET", f"/services/{NOBODY}/environments/dev/traces/{'a' * 32}"),
@@ -114,6 +114,9 @@ def test_every_endpoint_enforces_the_matrix(role, signed_in):
             reply = client.request(method, f"/api/v1{path}", headers=key())
             # An allowed caller gets past authorization: found, missing or invalid input.
             wanted = {200, 404, 422} if allowed else {403}
+            if allowed and reply.status_code == 503:  # there is no cluster here to ask
+                assert reply.json()["code"] == "monitoring_unavailable"
+                continue
             assert reply.status_code in wanted, (role, method, path, reply.text)
             if not allowed:
                 assert reply.json()["code"] == "forbidden"

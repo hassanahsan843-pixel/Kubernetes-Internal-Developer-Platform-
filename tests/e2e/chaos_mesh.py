@@ -11,6 +11,7 @@ import json
 import subprocess
 import sys
 import time
+import urllib.request
 
 from chaos import until, visitors
 from releases import Lane, Traffic, kube, note, results, run
@@ -111,8 +112,9 @@ def delay(lane):
         with Fault("NetworkChaos", *app, action="delay", mode="all", direction="to",
                    delay={"latency": "200ms", "jitter": "50ms"}):  # fmt: skip
             begin = time.monotonic()
-            run("curl", "-sf", "-o", "/dev/null", "-H", f"Host: {lane.host}",
-                "http://127.0.0.1:28080/")  # fmt: skip
+            request = urllib.request.Request("http://127.0.0.1:28080/hello/visitor",
+                                             headers={"Host": lane.host})  # fmt: skip
+            urllib.request.urlopen(request, timeout=10).close()
             took = time.monotonic() - begin
             time.sleep(15)
         note("the network was really slow", took > 0.15, f"{took * 1000:.0f} ms")
@@ -189,7 +191,7 @@ def registry(lane):
                 run("docker", "exec", node, "sh", "-c",
                     "[ ! -f /root/hosts.keep ] || { cat /root/hosts.keep > /etc/hosts; "
                     "rm /root/hosts.keep; }")  # fmt: skip
-        done = lane.finish(lane.release())
+        done = lane.finish(lane.release(override_reason="The registry is back"))
         note("with the registry it succeeds", done["state"] == "succeeded", done["reason"])
     visitors(traffic)
 

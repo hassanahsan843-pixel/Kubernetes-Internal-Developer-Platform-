@@ -94,6 +94,9 @@ def increases(target: Target, window: str) -> tuple[str, str]:
     return f"({some} or 0 * {total})", total
 
 
+GUIDE = "docs/operations/incidents.md"  # what to do, for whoever sees the alert
+
+
 def rules(targets: list[Target]) -> list[dict]:
     """Rule groups for Prometheus. The same objectives always give the same text."""
     groups = []
@@ -123,7 +126,7 @@ def rules(targets: list[Target]) -> list[dict]:
                         f"and slo:error_ratio:rate{short}{only} > {limit} "
                         f"and slo:bad:increase{long}{only} >= {MIN_BAD}{over}",
                 "labels": labels | {"burn": name},
-                "annotations": {"summary": summary(target, name, rate, long)},
+                "annotations": {"summary": summary(target, name, rate, long), "runbook": GUIDE},
             })  # fmt: skip
         groups.append({"name": f"slo-{target.id}", "interval": "30s", "rules": records + alerts})
     return groups

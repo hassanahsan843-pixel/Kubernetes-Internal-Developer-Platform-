@@ -81,7 +81,7 @@ def span(namespace, name, number, *, parent=None, failed=False):
 def fake(monkeypatch):
     settings, fake = get_settings(), Monitoring()
     monkeypatch.setattr(settings, "cluster_url", "https://cluster.invalid")
-    for name in ("numbers", "overview", "logs", "traces", "trace"):
+    for name in ("numbers", "overview", "not_measured", "logs", "traces", "trace"):
         real = getattr(sources, name)
         monkeypatch.setattr(router.sources, name,
                             partial(real, cluster=fake.client))  # fmt: skip
@@ -120,6 +120,16 @@ def test_the_list_shows_only_own_services_and_admits_missing_numbers(fake, deplo
     ]
     theirs = other.owner.http.get("/api/v1/monitoring?environment=dev").json()
     assert [(row["service"], row["rate"]) for row in theirs] == [(other.slug, 3)]
+
+
+def test_what_is_not_measured_is_named_once(fake, deployed):
+    fake.series["query"] = [
+        {"metric": {"job": "kubelet", "instance": "a"}, "value": [0, "1"]},
+        {"metric": {"job": "kubelet", "instance": "b"}, "value": [0, "1"]},
+        {"metric": {"job": "x", "app": "idp-platform"}, "value": [0, "1"]},
+    ]
+    seen = deployed().owner.http.get("/api/v1/monitoring/missing").json()
+    assert seen == ["idp-platform", "kubelet"]
 
 
 def test_numbers_leave_gaps_where_nothing_was_measured(fake, deployed):

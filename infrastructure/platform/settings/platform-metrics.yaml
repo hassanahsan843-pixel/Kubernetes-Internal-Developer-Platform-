@@ -7,3 +7,18 @@ spec:
   scrapeInterval: 15s
   staticConfigs:
     - {targets: ["host.docker.internal:28000", "host.docker.internal:28001"], labels: {app: idp-platform}}
+---
+# Once nobody noticed for four hours that these numbers were missing. The portal shows this alert.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata: {name: not-measured, namespace: monitoring}
+spec:
+  groups:
+    - name: not-measured
+      rules:
+        - alert: NotMeasured
+          expr: up{namespace!~".+-(dev|staging|production)"} == 0 or absent(up{app="idp-platform"})
+          for: 5m
+          annotations:
+            summary: Prometheus gets no numbers from {{ or $labels.app $labels.job "the platform" }}
+            runbook: docs/operations/recovery.md

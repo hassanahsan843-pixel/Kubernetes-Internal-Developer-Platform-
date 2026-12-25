@@ -13,6 +13,7 @@ Services do not need the platform to run. If only the portal is down, visitors n
 | Someone changed the cluster by hand | Nothing. Git's version returns within seconds, and the portal shows what was changed |
 | GitHub is down | Nothing. Work waits and goes on later. Running services are not affected |
 | Monitoring is down | Repair it before releasing. Without numbers no release goes forward |
+| The portal says that something is not measured (`NotMeasured`) | It may still work. Open *Status, Targets* in Prometheus and read the error. If it is a name that is not found, restart CoreDNS |
 
 ## Restore the databases
 
