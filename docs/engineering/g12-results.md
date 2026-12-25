@@ -53,7 +53,18 @@ Redis is on the brief's list, but the platform does not use it. It only offers i
 
 ## The six showcases in one sitting
 
-DEMORESULT
+All passed together, in 19 minutes, on the version from `main`.
+
+| Showcase | What was seen |
+|---|---|
+| From a commit to production | 15 min 45 s, with checks, signed image, dev, staging and an approval |
+| Live canary | In an earlier run visitors saw the new version in about 25%, then 50%, then 100% of the answers. 0 of 1,784 requests failed in this one |
+| Rollback by itself | A version with errors went back |
+| Numbers, traces and logs together | From the peak to the log line. 81 of 81 error lines named their trace |
+| Infrastructure that another person approves | 34 of 34 checks: database, cache, storage, a stale plan, a killed runner, a change by hand |
+| Error budget and incident | Opened by itself with the right release, recovered after the repair. The budget counted 775 of 775 failures |
+
+The first attempt failed at the infrastructure test. It starts a foreign program next to a service, and the policies from G9 rightly refused that. The test now asks for an exception, and a security engineer approves it.
 
 ## Limits
 
@@ -71,7 +82,7 @@ DEMORESULT
 |---|---|
 | The six showcases | `python tests/e2e/demonstration.py DEMO_ID SERVICE_ID OWNER/REPOSITORY` |
 | Failures | `python tests/e2e/chaos.py SERVICE_ID`, `python tests/e2e/chaos_mesh.py SERVICE_ID` |
-| Load | `python tests/performance/api.py` |
+| Load | `python tests/performance/api.py SERVICE_ID` |
 | 40 releases | `python tests/performance/releases.py 40 SERVICE_ID SERVICE_ID` |
 | Restore | `python scripts/database.py drill` |
 | Twelve steps in the browser | `python tests/browser/scenario.py` |

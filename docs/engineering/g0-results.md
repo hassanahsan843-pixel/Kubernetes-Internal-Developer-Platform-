@@ -10,7 +10,7 @@ Run on 2026-12-22 on a development laptop (6 cores, 12 threads, 31 GB RAM, 15.2 
 | S2 NetworkPolicy on kind | **Pass** | Traffic allowed, then blocked by default deny, then allowed by an explicit rule. Calico is not needed. |
 | S3 Canary with Argo CD self-heal | **Pass** | Weights moved 0 → 25 → 50 → 100%. 2,228 requests, 0 failures. Self-heal did not reset the weights. |
 | S4 Abort, then Git correction | **Pass** | The faulty version was aborted about 14 s after first receiving traffic. The Git correction restored `Synced/Healthy` in about 21 s, with 0 failures in 882 requests. |
-| S5 GitHub App creates a repository | **Blocked** | Needs the GitHub organization and Apps. |
+| S5 GitHub App creates a repository | **Pass** | Blocked at first for lack of an organization. Done in G2. |
 | S6 Keyless signature check in Kyverno | **Pass** | On Kubernetes 1.36: approved workflow admitted; wrong identity refused; unsigned image refused. Tested with Argo CD's public image, which is signed by a reusable workflow. |
 | S7 Copier upgrade | **Pass** | Separate edits merged cleanly. Edits to the same line became a visible conflict. Developer files were kept. |
 
@@ -49,5 +49,5 @@ A Windows policy blocks some unsigned programs, including Helm and some Python c
 |---|---|
 | `task up` and `task down` work twice from clean | Met |
 | No effect on other containers | Met. Other stacks and the default kubectl context were left alone. |
-| Every spike has a recorded answer | **Not met**: S5 is blocked and S1 is partial |
+| Every spike has a recorded answer | Met later: S5 with the first created service in G2, S1 in G12 |
 | Organization, Apps and branch rules exist | **Not met**: needs the account owner |
