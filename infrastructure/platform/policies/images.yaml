@@ -9,7 +9,7 @@ kind: ImageValidatingPolicy
 metadata: {name: verify-signature}
 spec:
   failurePolicy: Fail
-  validationActions: [Audit]
+  validationActions: [Deny]
   webhookConfiguration: {timeoutSeconds: 30} # a first check downloads the signatures
   matchConstraints:
     namespaceSelector: {matchExpressions: [{key: idp/service, operator: Exists}]}
@@ -36,7 +36,7 @@ kind: ImageValidatingPolicy
 metadata: {name: verify-scan}
 spec:
   failurePolicy: Fail
-  validationActions: [Audit]
+  validationActions: [Deny]
   webhookConfiguration: {timeoutSeconds: 30} # a first check downloads the signatures
   matchConstraints:
     namespaceSelector: {matchExpressions: [{key: idp/service, operator: Exists}]}

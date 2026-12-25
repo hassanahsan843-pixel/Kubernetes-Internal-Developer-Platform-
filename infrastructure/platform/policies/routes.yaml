@@ -5,7 +5,7 @@ kind: ValidatingPolicy
 metadata: {name: restrict-public-routes}
 spec:
   failurePolicy: Fail
-  validationActions: [Audit]
+  validationActions: [Deny]
   matchConstraints:
     namespaceSelector: {matchExpressions: [{key: idp/service, operator: Exists}]}
     resourceRules:
@@ -22,7 +22,7 @@ kind: ValidatingPolicy
 metadata: {name: restrict-public-services}
 spec:
   failurePolicy: Fail
-  validationActions: [Audit]
+  validationActions: [Deny]
   matchConstraints:
     namespaceSelector: {matchExpressions: [{key: idp/service, operator: Exists}]}
     resourceRules:
