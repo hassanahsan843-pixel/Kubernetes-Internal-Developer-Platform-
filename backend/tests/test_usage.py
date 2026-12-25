@@ -135,7 +135,7 @@ def used(world, numbers):  # noqa: F811
     world.release()
     world.namespace = f"{world.slug}-dev"
     pod = {"namespace": world.namespace, "name": f"{world.slug}-1"}
-    numbers.set("kube_pod_info", {}, 1.0)
+    numbers.set("sum(count_over_time", {}, 1.0)
     numbers.set("container_cpu_usage", pod, 720.0)  # seconds in an hour: 0.2 cores
     numbers.set('resource="cpu"', pod, 0.05)
     numbers.set("working_set", pod, 0.5 * 2**30)
@@ -171,7 +171,7 @@ def test_silent_monitoring_is_not_no_use(used, numbers, db):
     assert rows(db, used.slug) == []
     assert used.http.get("/api/v1/analytics/resources").json()["measured"] is None
     numbers.down = False
-    numbers.series["kube_pod_info"] = [({}, 0.25)]
+    numbers.series["sum(count_over_time"] = [({}, 0.25)]
     service.roll_up(numbers.cluster, NOW)
     assert db.scalar(select(UsageHour.measured).limit(1)) == 0.25
     assert used.http.get("/api/v1/analytics/resources").json()["measured"] == pytest.approx(0.25)

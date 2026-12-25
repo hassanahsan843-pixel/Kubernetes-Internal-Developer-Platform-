@@ -51,7 +51,21 @@ for file in /tmp/*.yaml; do echo "---"; cat "$file"; done
 INSIDE
 }
 rendered=$(render)  # stops here if a check fails
-printf '%s\n' "$rendered" | docker run --rm -i --user 0 -v idp-schemas://cache ghcr.io/yannh/kubeconform:v0.8.0 -strict -summary -cache //cache \
-  -kubernetes-version 1.36.0 -schema-location default -schema-location \
-  'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
-echo "PASS charts"
+validate() {
+  printf '%s\n' "$rendered" | docker run --rm -i --user 0 -v idp-schemas://cache ghcr.io/yannh/kubeconform:v0.8.0 -strict -summary -cache //cache \
+    -kubernetes-version 1.36.0 -schema-location default -schema-location \
+    'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' 2>&1
+}
+# A schema that could not be downloaded says nothing about a chart. What arrived is kept, so each
+# try needs fewer. A wrong chart fails at once.
+for try in 1 2 3 4 5; do
+  if said=$(validate); then
+    printf '%s\n' "$said" | tail -n 1
+    echo "PASS charts"
+    exit 0
+  fi
+  case "$said" in *"Invalid: 0,"*) sleep $((try * 10)) ;; *) break ;; esac
+done
+printf '%s\n' "$said"
+echo "FAIL charts"
+exit 1
