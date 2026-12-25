@@ -72,7 +72,7 @@ def cluster(lane):
     with Traffic(lane.host) as traffic:
         run("docker", "exec", node, "mv", file, "/root/apiserver.yaml")
         try:
-            seen = until(90, lambda: lane.person.call("GET", path)[1].get("health") == "unknown")
+            seen = until(90, lambda: lane.person.call("GET", path)[1].get("state") == "unknown")
             note("the portal says unknown, not healthy", bool(seen), lane.person.call("GET", path))
             waiting = lane.start()
             time.sleep(20)

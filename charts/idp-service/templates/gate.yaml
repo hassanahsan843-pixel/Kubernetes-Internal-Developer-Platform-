@@ -12,9 +12,10 @@ args:
 {{- $old := printf "%s,rollouts_pod_template_hash=\"{{args.stable}}\"" $app }}
 {{- $enough := printf "and on() (sum(increase(http_requests_total{%s}[30s])) >= %v)" $new .Values.gate.minRequests }}
 # Each query returns nothing until the new version has served enough requests.
-# An empty result is inconclusive: it neither passes nor fails, so the rollout pauses.
-# While Prometheus cannot be reached the rollout holds where it is. The platform
-# decides when that has taken too long.
+# An empty result cannot be judged and counts as an error: it is asked again and is never one
+# of the three measurements, so no data is never a pass. The rollout holds where it is
+# meanwhile, also while Prometheus cannot be reached. The platform decides when that has
+# taken too long.
 apiVersion: argoproj.io/v1alpha1
 kind: AnalysisTemplate
 metadata:
@@ -70,8 +71,8 @@ spec:
     {{- $timing := "count: 3\n      interval: 5s\n      initialDelay: 32s\n      consecutiveErrorLimit: 1000" }}
     - name: error-rate
       {{ $timing }}
-      successCondition: len(result) > 0 && result[0] < {{ .Values.gate.maxErrorRate }}
-      failureCondition: len(result) > 0 && result[0] >= {{ .Values.gate.maxErrorRate }}
+      successCondition: result[0] < {{ .Values.gate.maxErrorRate }}
+      failureCondition: result[0] >= {{ .Values.gate.maxErrorRate }}
       provider:
         prometheus:
           address: {{ .Values.prometheus }}
@@ -81,8 +82,8 @@ spec:
               {{ $enough }}
     - name: latency-p95
       {{ $timing }}
-      successCondition: len(result) > 0 && result[0] < {{ .Values.gate.maxP95Seconds }}
-      failureCondition: len(result) > 0 && result[0] >= {{ .Values.gate.maxP95Seconds }}
+      successCondition: result[0] < {{ .Values.gate.maxP95Seconds }}
+      failureCondition: result[0] >= {{ .Values.gate.maxP95Seconds }}
       provider:
         prometheus:
           address: {{ .Values.prometheus }}
@@ -93,8 +94,8 @@ spec:
     # is slow enough for the difference to matter. Otherwise 0: nothing to compare.
     - name: latency-vs-stable
       {{ $timing }}
-      successCondition: len(result) > 0 && result[0] <= 1.5
-      failureCondition: len(result) > 0 && result[0] > 1.5
+      successCondition: result[0] <= 1.5
+      failureCondition: result[0] > 1.5
       provider:
         prometheus:
           address: {{ .Values.prometheus }}
@@ -106,8 +107,8 @@ spec:
             ) or on() vector(0)
     - name: restarts
       {{ $timing }}
-      successCondition: len(result) > 0 && result[0] == 0
-      failureCondition: len(result) > 0 && result[0] > 0
+      successCondition: result[0] == 0
+      failureCondition: result[0] > 0
       provider:
         prometheus:
           address: {{ .Values.prometheus }}
