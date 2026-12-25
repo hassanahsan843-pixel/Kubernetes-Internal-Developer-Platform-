@@ -20,52 +20,13 @@ from app.environments.models import Environment
 from app.infrastructure.models import InfrastructureResource
 from app.monitoring.sources import PROMETHEUS
 from app.usage.models import Recommendation, Usage, UsageHour
+from app.usage.questions import MEASURED, QUERIES, VISITS, WEEKLY
 from app.usage.rules import WEEK, Facts, suggestions
 
 log = logging.getLogger(__name__)
 HOUR = timedelta(hours=1)
 KEPT = timedelta(days=14)  # Prometheus forgets after fifteen
 CHUNK = 24  # hours in one question
-GIB = 2**30
-
-PLACE = 'namespace=~".+-(dev|staging|production)"'
-RUNNING = f'on (namespace, pod) (kube_pod_status_phase{{{PLACE},phase="Running"}} == 1)'
-
-
-def _hourly(what: str) -> str:
-    """The average of an hour, looked at once a minute. Times one hour, that is unit-hours."""
-    return f"sum by (namespace, name) (sum_over_time(({what})[1h:1m])) / 60"
-
-
-def _by_pod(what: str) -> str:
-    return f'label_replace(sum by (namespace, pod) ({what}), "name", "$1", "pod", "(.*)")'
-
-
-def _requested(resource: str) -> str:
-    return _by_pod(f'kube_pod_container_resource_requests{{{PLACE},resource="{resource}"}} '
-                   f"and {RUNNING}")  # fmt: skip
-
-
-def _counted(metric: str, more: str = "") -> str:
-    return f"sum by (namespace, name) ({_by_pod(f'increase({metric}{{{PLACE}{more}}}[1h])')})"
-
-
-CLAIMS = "kube_persistentvolumeclaim_resource_requests_storage_bytes"
-QUERIES = {  # column, question, how many of what it answers make one unit
-    "cpu_used": (_counted("container_cpu_usage_seconds_total", ',container!=""'), 3600),
-    "cpu_requested": (_hourly(_requested("cpu")), 1),
-    "memory_used": (
-        _hourly(_by_pod(f'container_memory_working_set_bytes{{{PLACE},container!=""}}')), GIB),
-    "memory_requested": (_hourly(_requested("memory")), GIB),
-    "storage": (_hourly(
-        f'label_replace({CLAIMS}{{{PLACE}}}, "name", "$1", "persistentvolumeclaim", "(.*)")'),
-        GIB),
-    "received": (_counted("container_network_receive_bytes_total"), GIB),
-    "sent": (_counted("container_network_transmit_bytes_total"), GIB),
-}  # fmt: skip
-# Both sources of numbers have to be there. The storage ones come from the second.
-MEASURED = ("sum(count_over_time((count(container_memory_working_set_bytes) "
-            "and count(kube_pod_info))[1h:1m])) / 60")  # fmt: skip
 
 
 def _ask(api, query: str, start: datetime, end: datetime) -> list[tuple[dict, dict]]:
@@ -152,19 +113,6 @@ def _store(api, find, begin: datetime, end: datetime) -> int:
 
 
 # --- Suggestions ---
-
-APP = f'{PLACE},container="app"'
-WEEKLY = {
-    "memory": f"max by (namespace) (quantile_over_time(0.95, "
-              f"container_memory_working_set_bytes{{{APP}}}[7d])) / {2**20}",
-    "cpu": "max by (namespace) (quantile_over_time(0.95, (sum by (namespace, pod) "
-           f"(rate(container_cpu_usage_seconds_total{{{APP}}}[5m])))[7d:5m])) * 1000",
-    "throttled": f"sum by (namespace) (increase(container_cpu_cfs_throttled_periods_total{{{APP}}}"
-                 "[1d])) / sum by (namespace) (increase(container_cpu_cfs_periods_total"
-                 f"{{{APP}}}[1d]))",
-}  # fmt: skip
-VISITS = ('sum by (namespace) (label_replace(rate(envoy_cluster_upstream_rq_xx[1h]), "namespace", '
-          '"$1", "envoy_cluster_name", "httproute/([^/]+)/.*"))')  # fmt: skip
 
 
 def facts(api, session: Session, now: datetime) -> dict[str, Facts]:
