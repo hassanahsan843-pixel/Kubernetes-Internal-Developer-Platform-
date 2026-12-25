@@ -30,7 +30,7 @@ Even the best model misses six of ten risky releases. That alone is a reason to 
 
 ## Unusual behaviour
 
-Four made-up weeks with 80 injected faults. Each method's limit was set on a quiet week, so that both may raise the same share of its values.
+Four made-up weeks with 80 injected faults. Each method's limit was set on a quiet week, so that all may raise the same share of its values.
 
 | Allowed share | Seasonal threshold | Isolation Forest | Forest on seasonal distances |
 |---|---|---|---|

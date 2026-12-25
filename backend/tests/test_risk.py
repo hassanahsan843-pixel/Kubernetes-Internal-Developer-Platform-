@@ -137,11 +137,12 @@ def test_switching_it_off_or_breaking_it_changes_no_release(judged, db, monkeypa
             monkeypatch.setattr(model, "predict", lambda _: 1 / 0)
         found = []
         for release in (lambda: judged.release("dev", judged.build()), lambda: fail(judged)):
-            found.append(way(release()))
-            if broken:
-                assert service.estimate(compared()) == 0
-            elif switched_on:
-                assert service.estimate(compared()) >= 1
+            seen = release()
+            found.append(way(seen))
+            if switched_on:
+                service.estimate(compared())
+                known = {str(i) for i in db.scalars(select(Prediction.deployment_id))}
+                assert (seen["id"] in known) != broken
         return found
 
     off = with_model(False)
