@@ -10,7 +10,7 @@ module "cluster" {
   node_image = "kindest/node:v1.36.4@sha256:099e049362a1526b2db71494e1947aae99bd16290d7c895f2b7ea312e3cbfaed"
   ports      = { api = 26443, http = 28080, https = 28443 }
   # With 2560 each, the nodes had no room to keep programs in memory and read them from disk again.
-  memory_mb = { control_plane = 2816, worker = 3328 }
+  memory_mb = { control_plane = 2816, worker = 4608 }
 }
 
 output "kubeconfig" {
