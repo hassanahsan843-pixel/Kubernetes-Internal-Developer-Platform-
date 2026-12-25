@@ -94,8 +94,14 @@ def outage(lane, slo, kind):
         budget = lane.expect(200, "GET", f"/slos/{slo}/budget")
         return budget["total"] - budget["good"]
 
-    # An objective made just now has no numbers until its first measurement.
-    until(400, lambda: lane.expect(200, "GET", f"/slos/{slo}/budget")["measured_at"], 5)
+    # Whatever happened earlier must be counted before, or it would look like part of this outage.
+    begin = datetime.now(UTC).isoformat()
+
+    def measured():
+        at = lane.expect(200, "GET", f"/slos/{slo}/budget")["measured_at"]
+        return at and datetime.fromisoformat(at) > datetime.fromisoformat(begin)
+
+    until(400, measured, 5)
     counted = bad()
     with Traffic(lane.host) as traffic:
         time.sleep(30)
@@ -104,9 +110,21 @@ def outage(lane, slo, kind):
              guilty["reason"])  # fmt: skip
         if guilty["state"] != "succeeded":
             return
-        began = until(600, lambda: [c for c in traffic.seen[-8:] if c != 200][3:], 0.5)
+
+        def unready():
+            pods = json.loads(kube("get", "pods", "-n", f"{lane.name}-production", "-l",
+                                   f"idp/release={guilty['id']}", "-o", "json"))["items"]  # fmt: skip
+            return pods and not any(c["ready"] for p in pods
+                                    for c in p["status"]["containerStatuses"])  # fmt: skip
+
+        if kind == "errors":
+            began = until(600, lambda: [c for c in traffic.seen[-8:] if c != 200][3:], 0.5)
+            note("visitors get errors", bool(began), traffic.failed())
+        else:
+            # The gateway still sends visitors to a pod that is not ready if there is no other.
+            # This one still answers, so only the cluster knows that something is wrong.
+            note("no pod is ready any more", bool(until(600, unready, 2)), traffic.failed())
         started = datetime.now(UTC)
-        note("visitors get errors", bool(began), traffic.failed())
 
         def opened():
             return [i for i in lane.incidents() if i["id"] not in before]
@@ -146,8 +164,9 @@ def close(lane, incident, severity):
         status, reply = lane.person.call("POST", f"{incident}/transition", {"state": "closed"})
         note("a serious incident needs its report", status in (409, 422), f"{status} {reply}")
     text = lane.expect(200, "GET", f"{incident}/report")["text"]
-    status, reply = lane.person.call("PUT", f"{incident}/report", {"text": text})
-    note("an unfinished report is refused", status in (409, 422), f"{status} {reply}")
+    if severity <= 2:
+        status, reply = lane.person.call("PUT", f"{incident}/report", {"text": text})
+        note("an unfinished report is refused", status == 422, f"{status} {reply}")
     text = text.replace("TODO", "This outage was made on purpose, to test the platform.")
     lane.expect(200, "PUT", f"{incident}/report", {"text": text})
     if lane.expect(200, "GET", incident)["state"] != "closed":
