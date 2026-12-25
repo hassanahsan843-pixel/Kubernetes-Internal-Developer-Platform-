@@ -121,6 +121,10 @@ class Lane:
 
     def start(self, fault="", artifact=None):
         self.settings(fault)
+        return self.release(artifact)
+
+    def release(self, artifact=None):
+        """Release the newest settings as they are."""
         body = {"service_id": self.service, "environment": self.environment,
                 "artifact_id": artifact or self.place()["builds"][0]["id"]}  # fmt: skip
         made = self.expect(202, "POST", "/deployments", body)

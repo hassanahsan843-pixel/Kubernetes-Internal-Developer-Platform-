@@ -1,6 +1,6 @@
 """Compare the stored hourly use with raw measurements, and accept one suggestion for real.
 
-Usage: python tests/e2e/usage.py SERVICE_ID [HOURS]
+Usage: python tests/e2e/usage.py SERVICE_ID [compare [HOURS] | suggestion]
 
 The platform lets Prometheus add up each hour. Here every single measurement is read and added
 up by hand, so a mistake in those questions would show. They may differ by 2%.
@@ -13,10 +13,11 @@ from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 
 from control_plane import Person
-from releases import kube, note, results, run
+from releases import Lane, kube, note, results, run
 from reliability import ask
 
 GIB = 2**30
+TIGHT = 88  # MB. The demo service uses about 78 of them
 REQUESTS = "kube_pod_container_resource_requests"
 COLUMNS = {
     "cpu_used": ("container_cpu_usage_seconds_total", ',container!=""', "counter", 3600),
@@ -127,30 +128,56 @@ def compare(name, hours):
 
 def suggestion(service):
     """A service with far too little room gets a suggestion, and it becomes a tracked change."""
-    person = Person("devops")
-    found = person.call("GET", "/analytics/recommendations")[1]
-    mine = [i for i in found if i["service_id"] == service and i["can_accept"]]
-    if not mine:
-        print("no suggestion for this service now", flush=True)
-        return
-    one = mine[0]
-    path = f"/services/{service}/environments/{one['environment']}/config"
-    before = person.call("GET", path)[1]["current"]["version"]
-    status, done = person.call("POST", f"/analytics/recommendations/{one['id']}/accept")
-    current = person.call("GET", path)[1]["current"]
-    saved = current["version"] == before + 1 == done["config_version"]
-    note("accepting it makes a new version of the settings", status == 200 and saved,
-         current["note"])  # fmt: skip
+    lane = Lane(service, "dev", "canary")
+    person = lane.person
+    before = person.call("GET", f"{lane.base}/config")[1]["current"]["values"]
+
+    def release(values):
+        lane.expect(201, "POST", f"{lane.base}/config", {"values": values, "note": "usage test"})
+        return deploy()
+
+    def deploy():
+        return lane.finish(lane.release())["state"] == "succeeded"
+
+    def limit():
+        text = kube("get", "pods", "-n", f"{lane.name}-dev", "-l", f"app={lane.name}",
+                    "--field-selector=status.phase=Running", "-o", "json")  # fmt: skip
+        pods = json.loads(text)["items"]
+        return {p["spec"]["containers"][0]["resources"]["limits"]["memory"] for p in pods}
+
+    try:
+        note("the service runs with little room", release(before | {"memory_mb": TIGHT}), limit())
+        # The platform does this every hour.
+        run("docker", "compose", "exec", "-T", "worker", "python", "-c",
+            "from app.workers.jobs import usage; usage.advise()")  # fmt: skip
+        found = person.call("GET", "/analytics/recommendations")[1]
+        mine = [one for one in found if one["service_id"] == service and one["can_accept"]
+                and one["environment"] == "dev" and one["rule"] == "memory-risk"]  # fmt: skip
+        note("the platform suggests more", len(mine) == 1, mine and mine[0]["evidence"])
+        version = person.call("GET", f"{lane.base}/config")[1]["current"]["version"]
+        done = lane.expect(200, "POST", f"/analytics/recommendations/{mine[0]['id']}/accept")
+        current = person.call("GET", f"{lane.base}/config")[1]["current"]
+        note("accepting it makes a new version of the settings",
+             current["version"] == version + 1 == done["config_version"],
+             f"{current['created_by']}: {current['note']}")  # fmt: skip
+        want = current["values"]["memory_mb"]
+        note("nothing changes until somebody releases it", limit() == {f"{TIGHT}Mi"}, limit())
+        note("the release brings it to the cluster", deploy() and limit() == {f"{want}Mi"}, limit())
+    finally:
+        lane.expect(201, "POST", f"{lane.base}/config",
+                    {"values": before, "note": "usage test over"})  # fmt: skip
 
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     started = time.monotonic()
-    label = Person("devops").call("GET", f"/services/{sys.argv[1]}/environments/dev/deployment")[1]
-    kube("version")
-    compare(label["service"], int(sys.argv[2]) if len(sys.argv) > 2 else 6)
-    suggestion(sys.argv[1])
+    service, part, hours = (*sys.argv[1:4], "", "")[:3]
+    if part != "suggestion":
+        path = f"/services/{service}/environments/dev/deployment"
+        compare(Person("devops").call("GET", path)[1]["service"], int(hours or 6))
+    if part != "compare":
+        suggestion(service)
     good = all(all(passed) for passed in results.values())
     print("PASS" if good else "FAIL", f"after {time.monotonic() - started:.0f} s")
     sys.exit(not good)
