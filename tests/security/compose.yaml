@@ -1,0 +1,29 @@
+# A throwaway copy of the platform for the attack of tests/security/zap.py.
+# It has no key, no cluster and no GitHub. The passwords protect nothing.
+name: idp-zap
+services:
+  postgres:
+    extends: {file: ../../compose.test.yaml, service: postgres}
+  api:
+    extends: {file: ../../compose.test.yaml, service: tests}
+    networks: {default: {aliases: [api]}}
+    command:
+      - sh
+      - -c
+      - alembic upgrade head && python tests/zap_session.py && exec uvicorn app.main:app --host 0.0.0.0 --no-access-log
+    environment: {ZAP_SESSION: "${ZAP_SESSION:?}", ZAP_CSRF: "${ZAP_CSRF:?}"}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/readyz')"]
+      interval: 2s
+      retries: 60
+  portal:
+    build: ../../frontend
+    image: idp-portal:test
+    mem_limit: 64m
+    depends_on: {api: {condition: service_healthy}}
+  zap:
+    image: zaproxy/zap-stable:2.17.1@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c
+    mem_limit: 2g
+    volumes: ["../../.tmp/zap:/zap/wrk"]
+    depends_on: {portal: {condition: service_started}}
+    profiles: [attack]
