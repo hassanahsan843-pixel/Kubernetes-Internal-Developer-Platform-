@@ -54,10 +54,11 @@ def running(namespace, end):
 
 def by_hand(kind, series, alive, end):
     total, start = 0.0, end.timestamp() - 3600
-    for labels, values in series:
+    for labels, measured in series:
+        values = measured
         if labels["__name__"].startswith("kube_"):
             ran = alive.get(labels["pod"], ())
-            values = [(at, v) for at, v in values if round(at) in ran]
+            values = [(at, v) for at, v in measured if round(at) in ran]
         if not values:
             continue
         times = [at for at, _ in values]
