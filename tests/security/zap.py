@@ -1,6 +1,6 @@
 """Attack a throwaway copy of the platform with OWASP ZAP.
 
-Usage: python tests/security/zap.py
+Usage: python tests/security/zap.py [portal|api]
 
 One scan reads the portal like a visitor. The other sends attacks to every address of the API with
 an administrator's session, because that one reaches the most code. Findings of medium or high
@@ -67,11 +67,13 @@ def main():
             compose("logs", "--tail", "30", "api")
             sys.exit("The copy did not start.")
         for name, command in SCANS.items():
+            if name not in (sys.argv[1:] or SCANS):
+                continue
             (OUT / f"{name}.json").unlink(missing_ok=True)
             extra = headers() if name == "api" else []
             # -I: warnings do not decide here, judge() does.
             with (OUT / f"{name}.log").open("w", encoding="utf-8") as log:
-                compose("run", "--rm", "zap", *command, "-I", "-J", f"{name}.json", *extra,
+                compose("run", "--rm", "--no-deps", "zap", *command, "-I", "-J", f"{name}.json", *extra,
                         stdout=log, stderr=log, timeout=2400)  # fmt: skip
             good &= judge(name)
         code = "import urllib.request as u; print(u.urlopen('http://127.0.0.1:8000/readyz').status)"
