@@ -1,11 +1,12 @@
 """Set up, unlock and back up the cluster's Vault.
 
-Usage: python scripts/vault.py setup | unlock | status | backup
+Usage: python scripts/vault.py setup | unlock | status | backup | restore FILE
 
   setup   prepares a new Vault, or brings an existing one in line with this file
   unlock  opens Vault after a restart
   status  says whether it is open
   backup  writes an encrypted copy to .kube/vault-DATE.snap
+  restore replaces everything in Vault by such a copy, also in a new cluster
 
 The unlock key is made by setup and kept in .kube/vault.json, which Git ignores. Without it,
 everything in Vault is lost, so keep a second copy somewhere else. No administrator token is
@@ -15,7 +16,8 @@ kept: setup makes one from the unlock key and withdraws it when it is done.
 import json
 import subprocess
 import sys
-from base64 import b64decode
+import time
+from base64 import b64decode, b64encode
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -133,6 +135,37 @@ def backup():
     print(f"Saved {file} ({len(copy)} bytes). It can only be opened with the unlock key.")
 
 
+def restore(name):
+    copy = Path(name).read_bytes()
+    setup()
+    root = administrator()
+    # A copy from another cluster is locked with that cluster's key, so Vault has to be told that
+    # the difference is meant. After this the present administrator token no longer exists.
+    vault(
+        "sh -c 'base64 -d > /tmp/copy && vault operator raft snapshot restore -force /tmp/copy; "
+        "code=$?; rm -f /tmp/copy; exit $code'",
+        secret=root,
+        text=b64encode(copy).decode(),
+    )
+    for held in [KEYS, *sorted(KEYS.parent.glob("vault-old-*.json"), reverse=True)]:
+        text = held.read_text("utf-8")
+        for _ in range(20):  # it needs a moment until it is locked
+            if status()["sealed"]:
+                break
+            time.sleep(1)
+        vault("vault operator unseal -", text=json.loads(text)["unlock_key"], check=False)
+        if not status()["sealed"]:
+            if held != KEYS:
+                KEYS.replace(KEYS.with_name(f"vault-old-{datetime.now(UTC):%Y%m%d%H%M%S}.json"))
+                KEYS.write_text(text, "utf-8")
+                KEYS.chmod(0o600)
+            time.sleep(3)
+            setup()  # a new cluster has a new address for its accounts
+            return
+    sys.exit("No key in .kube opens this copy. Put its key into .kube/vault-old-1.json, "
+             "and run unlock.")  # fmt: skip
+
+
 def show():
     seen = status()
     print("not set up" if not seen["initialized"] else "locked" if seen["sealed"] else "open")
@@ -140,6 +173,9 @@ def show():
 
 if __name__ == "__main__":
     parts = {"setup": setup, "unlock": unlock, "status": show, "backup": backup}
-    if len(sys.argv) != 2 or sys.argv[1] not in parts:
+    if len(sys.argv) == 3 and sys.argv[1] == "restore":
+        restore(sys.argv[2])
+    elif len(sys.argv) == 2 and sys.argv[1] in parts:
+        parts[sys.argv[1]]()
+    else:
         sys.exit(__doc__)
-    parts[sys.argv[1]]()
