@@ -1,5 +1,8 @@
+import os
+
 from fastapi import APIRouter, FastAPI, Response
-from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
+from prometheus_client import CONTENT_TYPE_LATEST, REGISTRY, CollectorRegistry, generate_latest
+from prometheus_client.multiprocess import MultiProcessCollector
 from sqlalchemy import text
 
 from app.applications.router import router as applications
@@ -12,7 +15,7 @@ from app.creations.router import router as creations
 from app.deployments.router import router as deployments
 from app.environments.router import router as environments
 from app.infrastructure.router import router as infrastructure
-from app.monitoring.health import measure
+from app.monitoring.health import Numbers
 from app.monitoring.router import router as monitoring
 from app.pipelines.router import router as pipelines
 from app.pipelines.webhooks import router as webhooks
@@ -60,5 +63,9 @@ def readyz(session: DbSession) -> dict[str, str]:
 @app.get("/metrics", tags=["health"], include_in_schema=False)
 def metrics(session: DbSession) -> Response:
     """For Prometheus. The portal does not forward this address."""
-    measure(session)
-    return Response(generate_latest(), headers={"Content-Type": CONTENT_TYPE_LATEST})
+    counted, numbers = REGISTRY, CollectorRegistry()
+    if "PROMETHEUS_MULTIPROC_DIR" in os.environ:  # adds up all processes
+        MultiProcessCollector(counted := CollectorRegistry())
+    numbers.register(Numbers(session))
+    lines = generate_latest(counted) + generate_latest(numbers)
+    return Response(lines, headers={"Content-Type": CONTENT_TYPE_LATEST})

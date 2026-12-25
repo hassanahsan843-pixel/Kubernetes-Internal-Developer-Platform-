@@ -21,7 +21,11 @@ COMPOSE = ["docker", "compose"]
 SPARE = "idp-restore-drill"
 USERS = ["api", "worker", "terraform", "keycloak", "portal"]
 # A role that is in use cannot be dropped. It exists already, so nothing is missing.
-HARMLESS = re.compile(r'role "postgres" (already exists|cannot be dropped)|current user cannot')
+HARMLESS = re.compile(
+    r'role "postgres" (already exists|cannot be dropped)|current user cannot'
+    r'|cannot drop the currently open database|database "template1" already'
+)
+# template1 is what the restore itself is connected to. It is empty in every server.
 COUNT = """
 SELECT format('SELECT %L, count(*) FROM %I.%I', schemaname || '.' || relname, schemaname, relname)
 FROM pg_stat_user_tables ORDER BY 1 \\gexec
