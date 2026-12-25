@@ -144,7 +144,7 @@ export function IncidentDetails() {
                     <td className="whitespace-nowrap">{new Date(event.at).toLocaleString()}</td>
                     <td>{KINDS[event.kind] ?? event.kind}</td>
                     <td className="break-words whitespace-pre-wrap">{event.deployment_id ? <Link to={`/deployments/${event.deployment_id}`} className="link">{event.message}</Link> : event.message}</td>
-                    <td className="break-all">{event.actor === "system" ? "Platform" : event.actor}</td>
+                    <td className="whitespace-nowrap">{event.actor === "system" ? "Platform" : event.actor}</td>
                   </tr>
                 ))}
               </Table>

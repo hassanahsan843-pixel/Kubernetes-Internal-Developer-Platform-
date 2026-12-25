@@ -45,7 +45,7 @@ class Settings(BaseSettings):
     # Advice about releases from a model trained on made-up data. It never decides anything.
     risk_estimates: bool = False
     # The charts at one exact commit. Changing it is a reviewed change to this file.
-    chart_commit: str = "1eba0f58120a88180d1910a6634e45a9e9259d95"
+    chart_commit: str = "5f739e4ca3862d25447597455ffa995726d0fb8d"
     template_source: str = (
         "https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-.git"
     )
