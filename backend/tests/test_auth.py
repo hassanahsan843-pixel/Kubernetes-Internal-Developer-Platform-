@@ -1,18 +1,21 @@
+import hashlib
 import time
+from base64 import urlsafe_b64encode
 from datetime import UTC, datetime, timedelta
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from joserfc import jwt
 from joserfc.jwk import OctKey, RSAKey
-from sqlalchemy import update
+from sqlalchemy import delete, select, update
 
 from app.auth import oidc, service
 from app.auth.models import LoginSession
 from app.core.config import get_settings
 from app.core.errors import Problem
 from app.main import app
-from app.users.models import User
+from app.users.models import User, UserRole
 from tests.conftest import unique
 
 KEY = RSAKey.generate_key(2048, {"kid": "k1", "use": "sig"})
@@ -70,6 +73,63 @@ def test_a_failed_sign_in_returns_to_the_portal():
     reply = client.get("/api/v1/auth/callback?state=x&code=y")
     assert reply.status_code == 303
     assert reply.headers["location"] == f"{get_settings().public_url}/login?error=login_failed"
+
+
+def _sign_in(monkeypatch, provider):
+    """Go to the provider and come back, with a provider that this test plays."""
+    client = TestClient(app, base_url="https://testserver", follow_redirects=False)
+    away = client.get("/api/v1/auth/login")
+    sent = dict(httpx.URL(away.headers["location"]).params)
+    real = httpx.Client
+    transport = httpx.MockTransport(lambda request: provider(request, sent))
+    monkeypatch.setattr(oidc.httpx, "Client", lambda **_: real(transport=transport))
+    back = client.get("/api/v1/auth/callback", params={"state": sent["state"], "code": "c"})
+    return client, back
+
+
+def test_signing_in_opens_a_session(monkeypatch):
+    person = _identity()
+
+    def provider(request, sent):
+        if request.url.path.endswith("/certs"):
+            return httpx.Response(200, json=KEYS)
+        form = dict(httpx.QueryParams(request.content.decode()))
+        challenge = hashlib.sha256(form["code_verifier"].encode()).digest()
+        assert urlsafe_b64encode(challenge).rstrip(b"=").decode() == sent["code_challenge"]
+        assert (form["code"], form["redirect_uri"]) == ("c", sent["redirect_uri"])
+        return httpx.Response(200, json={"id_token": _token(nonce=sent["nonce"], **person)})
+
+    client, back = _sign_in(monkeypatch, provider)
+    assert back.headers["location"] == f"{get_settings().public_url}/"
+    cookie = next(c for c in back.headers.get_list("set-cookie") if "idp_session" in c)
+    assert "HttpOnly" in cookie and "SameSite=lax" in cookie
+    assert client.get("/api/v1/me").json()["email"] == person["email"]
+
+
+@pytest.mark.parametrize(
+    ("answer", "error"),
+    [(httpx.Response(400, json={}), "login_failed"), (None, "identity_unavailable")],
+)
+def test_a_provider_that_refuses_or_is_away_opens_no_session(monkeypatch, answer, error):
+    def provider(request, _):
+        if answer is None:
+            raise httpx.ConnectError("away")
+        return answer
+
+    client, back = _sign_in(monkeypatch, provider)
+    assert back.headers["location"].endswith(f"/login?error={error}")
+    assert client.get("/api/v1/me").status_code == 401
+
+
+def test_only_the_first_administrator_is_made_by_the_settings(db, monkeypatch):
+    db.execute(delete(UserRole).where(UserRole.role == "administrator"))  # never committed
+    for expected in (["administrator"], []):
+        person = _identity()
+        monkeypatch.setattr(get_settings(), "bootstrap_admin_email", person["email"])
+        user = service.sign_in(db, person)
+        db.flush()
+        found = db.scalars(select(UserRole.role).where(UserRole.user_id == user.id)).all()
+        assert found == expected
 
 
 def _identity(**changes):
