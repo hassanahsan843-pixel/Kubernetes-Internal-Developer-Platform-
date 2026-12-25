@@ -163,10 +163,11 @@ def store(entries):
 
 def own_keys():
     text = (ROOT / ".env").read_text("utf-8")
-    found = dict(re.findall(r"^(IDP_(?:GITHUB|REGISTRY)_\w+)=(\S+)$", text, re.MULTILINE))
-    if "IDP_REGISTRY_TOKEN" not in found:
-        sys.exit("Run python scripts/registry_token.py first.")
-    return found
+    found = dict(re.findall(r"^(IDP_(?:GITHUB|REGISTRY)_\w+)=(.+)$", text, re.MULTILINE))
+    missing = {"IDP_GITHUB_APP_PRIVATE_KEY", "IDP_REGISTRY_TOKEN"} - found.keys()
+    if missing:
+        sys.exit(f"Not in .env: {', '.join(sorted(missing))}")
+    return {k: v.strip('"').replace("\\n", "\n") for k, v in found.items()}
 
 
 def keys():
