@@ -290,6 +290,32 @@ test("missing measurements are never shown as passed", async () => {
   expect(screen.queryByText("Passed")).toBeNull();
 });
 
+const RISK = { enabled: true, level: "high", probability: 0.614, missing: [], trained_on: "synthetic", shadow: true };
+
+test("a risk estimate says that it is an experiment and offers nothing to do", async () => {
+  replies["GET /deployments/d1"] = { body: { ...DEPLOYMENT, actions: [] } };
+  replies["GET /deployments/d1/risk"] = { body: RISK };
+  open("/deployments/d1");
+  expect(await screen.findByText("High, 61% sure")).toBeTruthy();
+  expect(screen.getByText(/made-up releases.*No decision uses it/)).toBeTruthy();
+});
+
+test("an estimate that lacks something is not shown as low risk", async () => {
+  replies["GET /deployments/d1"] = { body: { ...DEPLOYMENT, actions: [] } };
+  replies["GET /deployments/d1/risk"] = { body: { ...RISK, level: null, probability: null, missing: ["changed_files"] } };
+  open("/deployments/d1");
+  expect(await screen.findByText("Not estimated. Not known: changed files.")).toBeTruthy();
+});
+
+test("a release is shown and approved the same way when the estimate fails", async () => {
+  replies["GET /deployments/d1"] = { body: DEPLOYMENT };
+  replies["GET /deployments/d1/risk"] = problem(500, "error", "Broken");
+  open("/deployments/d1");
+  expect(await screen.findByRole("button", { name: "Approve" })).toBeTruthy();
+  expect(screen.queryByText(/Estimated risk/)).toBeNull();
+  expect(screen.queryByText("Broken")).toBeNull();
+});
+
 const PLACE = {
   service: "shop-api", can_deploy: true, halted_reason: null, active: null, known_good: null, drift: [], warning: null,
   builds: [{ id: "b1", commit_sha: "b".repeat(40), title: "New prices", verified_at: null }],

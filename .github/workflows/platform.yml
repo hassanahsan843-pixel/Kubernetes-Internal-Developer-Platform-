@@ -40,6 +40,21 @@ jobs:
       - run: docker compose -f compose.test.yaml run --build --rm tests
       - run: docker build backend
 
+  # Trains again from nothing and compares the network with the same one in PyTorch.
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions: {contents: read}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: {version: "0.13.7", enable-cache: false}
+      - run: uv venv --python 3.14 && uv pip install --index-strategy unsafe-best-match -r ml/requirements.txt
+      - run: .venv/bin/python -m pytest -q ml
+      - run: .venv/bin/python ml/train.py --torch && .venv/bin/python ml/anomalies.py
+      - run: .venv/bin/python -m pytest -q ml
+
   portal:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -70,7 +85,7 @@ jobs:
   # not scanned is never signed.
   publish:
     if: github.event_name == 'push'
-    needs: [checks, backend, portal, templates]
+    needs: [checks, backend, portal, templates, model]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions: {contents: read, packages: write, id-token: write}

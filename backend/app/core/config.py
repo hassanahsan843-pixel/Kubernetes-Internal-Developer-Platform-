@@ -42,6 +42,8 @@ class Settings(BaseSettings):
     telemetry_url: str = ""  # the collector for the platform's own traces and logs
     telemetry_host: str = "telemetry.idp.localhost"  # its name at the gateway
     gateway_url: str = "http://host.docker.internal:28080"  # where visitors' requests arrive
+    # Advice about releases from a model trained on made-up data. It never decides anything.
+    risk_estimates: bool = False
     # The charts at one exact commit. Changing it is a reviewed change to this file.
     chart_commit: str = "5f739e4ca3862d25447597455ffa995726d0fb8d"
     template_source: str = (
