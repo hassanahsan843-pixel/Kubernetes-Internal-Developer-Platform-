@@ -1,4 +1,6 @@
 # Checks every pod of a service before it may start. The policies are in infrastructure/platform/policies.
+# Private images: the key comes from Vault, see infrastructure/platform/delivery/secrets.yaml.
+existingImagePullSecrets: [registry]
 config:
   # Only namespaces of services are ever sent here. If this program stops, new pods of services wait,
   # and everything else in the cluster goes on.

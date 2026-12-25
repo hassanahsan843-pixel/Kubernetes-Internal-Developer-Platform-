@@ -123,7 +123,7 @@ def secrets(lane):
         note("the change is an ordinary release", second["state"] == "succeeded", second["reason"])
         note("every pod has the new value",
              {value(lane, p["metadata"]["name"]) for p in pods(lane)} == {new})  # fmt: skip
-        back = lane.expect(202, "POST", f"/deployments/{second['id']}/rollback", {"note": "test"})
+        back = lane.expect(202, "POST", f"/deployments/{second['id']}/rollback", {"reason": "test"})
         third = lane.finish(back["id"])
         note("going back brings the old value", third["state"] == "succeeded"
              and value(lane) == old, third["reason"])  # fmt: skip

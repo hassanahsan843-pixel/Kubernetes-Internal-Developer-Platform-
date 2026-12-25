@@ -2,7 +2,9 @@
 
 Usage: python tests/e2e/self_deploy.py COMMIT
 COMMIT is a commit on main whose images were published. Everything runs in two temporary
-namespaces with a throwaway database and generated values. No real key is used.
+namespaces with a throwaway database and generated values. Every key comes from Vault, also the
+two real ones that "python scripts/vault.py keys" has put there. The trial has no services, so
+the only thing it does with them is to ask GitHub who it is.
 """
 
 import base64
@@ -18,6 +20,9 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+import vault  # noqa: E402
+
 OWNER, SPACE, STORE = "hassanahsan843-pixel", "idp-trial", "idp-trial-store"
 HOST = "idp-trial.idp.localhost"
 HELM = "alpine/helm:4.3.3@sha256:7a67b35df96f2ebc295072d4748a82853224c8ea70eed5aaddc107482d0589ba"
@@ -111,9 +116,18 @@ def main():
         "IDP_OIDC_CLIENT_SECRET": secrets.token_hex(12),
         "IDP_COOKIE_KEY": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
     }
-    secret = {"apiVersion": "v1", "kind": "Secret", "metadata": {"name": "idp-platform"},
-              "stringData": values}  # fmt: skip
-    kube("apply", "-n", SPACE, "-f", "-", given=json.dumps(secret))
+    vault.store({f"{SPACE}/settings": values | vault.own_keys()})
+    account = {"apiVersion": "v1", "kind": "ServiceAccount", "metadata": {"name": "secrets"}}
+    secret = {"apiVersion": "external-secrets.io/v1", "kind": "ExternalSecret",
+              "metadata": {"name": "idp-platform"},
+              "spec": {"refreshPolicy": "CreatedOnce", "dataFrom": [
+                  {"extract": {"key": f"{SPACE}/settings"}}], "secretStoreRef": {
+                      "kind": "ClusterSecretStore", "name": "vault-platform"}}}  # fmt: skip
+    both = {"apiVersion": "v1", "kind": "List", "items": [account, secret]}
+    kube("apply", "-n", SPACE, "-f", "-", given=json.dumps(both))
+    kube("wait", "-n", SPACE, "externalsecret/idp-platform", "--for=condition=Ready",
+         "--timeout=60s")  # fmt: skip
+    note("every setting comes from Vault", True)
 
     def install(*extra, check=True, wait="240s"):
         return helm("upgrade", "--install", "idp", "charts/idp-platform", "-n", SPACE, "--set",
@@ -134,6 +148,10 @@ def main():
     shown = kube("exec", "-n", SPACE, "deploy/idp-api", "--", "printenv", "IDP_MIGRATION_URL",
                  check=False).stdout.strip()  # fmt: skip
     note("API does not know the owner's password", shown == "")
+    code = ("from app.creations.github import GitHub\nwith GitHub() as g:\n"
+            "  print(g._call('GET', '/installation/repositories')['total_count'] > 0)")  # fmt: skip
+    seen = kube("exec", "-n", SPACE, "deploy/idp-worker", "--", "python", "-c", code, check=False)
+    note("the GitHub key from Vault works", seen.stdout.strip() == "True", seen.stderr[-200:])
 
     codes, stop = [], threading.Event()
 
@@ -167,5 +185,9 @@ if __name__ == "__main__":
     finally:
         for name in (SPACE, STORE):  # both were created above
             kube("delete", "namespace", name, "--ignore-not-found", "--wait=false")
+        root = vault.administrator()
+        for command in (f"kv metadata delete -mount=platform {SPACE}/settings",
+                        "token revoke -self"):  # fmt: skip
+            vault.vault(f"vault {command}", secret=root, check=False)
     print(f"{sum(passed)}/{len(passed)} passed")
     sys.exit(0 if passed and all(passed) else 1)

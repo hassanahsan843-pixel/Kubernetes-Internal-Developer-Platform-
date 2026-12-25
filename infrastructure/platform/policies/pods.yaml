@@ -82,8 +82,9 @@ spec:
       - {apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods]}
   validations:
     - message: Every container must say when it is ready and whether it still works.
+      # A pod that runs once, like the check of a release, is over when it ends.
       expression: >-
-        object.spec.containers.all(c, has(c.readinessProbe) && has(c.livenessProbe))
+        object.spec.?restartPolicy.orValue('Always') != 'Always' || object.spec.containers.all(c, has(c.readinessProbe) && has(c.livenessProbe))
 ---
 apiVersion: policies.kyverno.io/v1
 kind: ValidatingPolicy
@@ -101,6 +102,8 @@ spec:
         object.spec.containers + object.spec.?initContainers.orValue([]) + object.spec.?ephemeralContainers.orValue([])
   validations:
     - message: Images must come from the platform's own registry paths and be named by their digest.
+      # The other one is the check of a release: charts/idp-service/templates/gate.yaml
       expression: >-
         variables.containers.all(c, c.image.matches(
-        '^ghcr[.]io/(kubernetes-internal-dev-platform|hassanahsan843-pixel)/idp-[a-z0-9-]+@sha256:[0-9a-f]{64}$'))
+        '^ghcr[.]io/(kubernetes-internal-dev-platform|hassanahsan843-pixel)/idp-[a-z0-9-]+@sha256:[0-9a-f]{64}$') ||
+        c.image == 'docker.io/curlimages/curl:8.17.0@sha256:935d9100e9ba842cdb060de42472c7ca90cfe9a7c96e4dacb55e79e560b3ff40')

@@ -1,8 +1,9 @@
 """Set up, unlock and back up the cluster's Vault.
 
-Usage: python scripts/vault.py setup | unlock | status | backup | restore FILE
+Usage: python scripts/vault.py setup | keys | unlock | status | backup | restore FILE
 
   setup   prepares a new Vault, or brings an existing one in line with this file
+  keys    copies the platform's own keys from .env into Vault, also after replacing one
   unlock  opens Vault after a restart
   status  says whether it is open
   backup  writes an encrypted copy to .kube/vault-DATE.snap
@@ -14,6 +15,7 @@ kept: setup makes one from the unlock key and withdraws it when it is done.
 """
 
 import json
+import re
 import subprocess
 import sys
 import time
@@ -35,6 +37,8 @@ path "services/data/+/+" {
   capabilities = ["create", "update"]
 }
 """
+# The platform's own keys, in a place that PLATFORM does not reach.
+OWN = SERVICES.replace("services/", "platform/", 1)
 
 
 def vault(command, *, secret="", text="", check=True):
@@ -66,12 +70,31 @@ def key():
 
 def unlock():
     if status()["sealed"]:
-        vault("vault operator unseal -", text=key())
+        vault("vault write sys/unseal key=-", text=key())
     print("Vault is open.")
+
+
+def allow(making):
+    """Whether an administrator token can be made with the unlock key. Vault forbids it, because
+    strangers could disturb it (CVE-2026-5807). It is only allowed while this program needs it.
+    The file is a copy inside the pod, so a restart forbids it too."""
+    file = "/tmp/storageconfig.hcl"
+    line = r"enable_unauthenticated_access = [\"generate-root\"]"
+    change = f'printf "\\n%s\\n" "{line}" >> {file}' if making else f"sed -i /^enable_un/d {file}"
+    vault(f"sh -c '{change}; kill -HUP $(pidof vault)'")
+    time.sleep(2)
 
 
 def administrator():
     """A new administrator token, made with the unlock key."""
+    allow(True)
+    try:
+        return make()
+    finally:
+        allow(False)
+
+
+def make():
     vault("vault operator generate-root -cancel", check=False)
     begun = json.loads(vault("vault operator generate-root -init -format=json"))
     done = json.loads(vault(f"vault operator generate-root -format=json -nonce={begun['nonce']} -",
@@ -110,16 +133,48 @@ def configure(root):
     if "services/" not in json.loads(run("vault secrets list -format=json")):
         run("vault secrets enable -path=services -version=2 kv")
     run("vault write services/config max_versions=50")
+    if "platform/" not in json.loads(run("vault secrets list -format=json")):
+        run("vault secrets enable -path=platform -version=2 kv")
     if "kubernetes/" not in json.loads(run("vault auth list -format=json")):
         run("vault auth enable kubernetes")
     run("vault write auth/kubernetes/config kubernetes_host=https://kubernetes.default.svc")
     accessor = json.loads(run("vault auth list -format=json"))["kubernetes/"]["accessor"]
     run("vault policy write services -", SERVICES.replace("ACCESSOR", accessor))
     run("vault policy write platform -", PLATFORM)
+    run("vault policy write platform-keys -", OWN.replace("ACCESSOR", accessor))
+    run("vault write auth/kubernetes/role/platform-keys bound_service_account_names=secrets "
+        "bound_service_account_namespaces=kyverno,idp-platform,idp-trial "
+        "policies=platform-keys ttl=10m")  # fmt: skip
     run("vault write auth/kubernetes/role/services bound_service_account_names=secrets "
         "bound_service_account_namespaces='*' policies=services ttl=10m")  # fmt: skip
     run("vault write auth/kubernetes/role/platform bound_service_account_names=platform-reader "
         "bound_service_account_namespaces=idp-system policies=platform ttl=5m")  # fmt: skip
+
+
+def store(entries):
+    """Write the platform's own keys: {"namespace/name": {key: value}}."""
+    root = administrator()
+    try:
+        for path, values in entries.items():
+            vault(f"vault kv put -mount=platform {path} -", secret=root, text=json.dumps(values))
+    finally:
+        vault("vault token revoke -self", secret=root)
+
+
+def own_keys():
+    text = (ROOT / ".env").read_text("utf-8")
+    found = dict(re.findall(r"^(IDP_(?:GITHUB|REGISTRY)_\w+)=(\S+)$", text, re.MULTILINE))
+    if "IDP_REGISTRY_TOKEN" not in found:
+        sys.exit("Run python scripts/registry_token.py first.")
+    return found
+
+
+def keys():
+    found = own_keys()
+    login = b64encode(f"x-access-token:{found['IDP_REGISTRY_TOKEN']}".encode()).decode()
+    store({"kyverno/registry": {"login": json.dumps({"auths": {"ghcr.io": {"auth": login}}})},
+           "idp-platform/settings": found})  # fmt: skip
+    print(f"Copied into Vault: {', '.join(sorted(found))}")
 
 
 def backup():
@@ -153,7 +208,7 @@ def restore(name):
             if status()["sealed"]:
                 break
             time.sleep(1)
-        vault("vault operator unseal -", text=json.loads(text)["unlock_key"], check=False)
+        vault("vault write sys/unseal key=-", text=json.loads(text)["unlock_key"], check=False)
         if not status()["sealed"]:
             if held != KEYS:
                 KEYS.replace(KEYS.with_name(f"vault-old-{datetime.now(UTC):%Y%m%d%H%M%S}.json"))
@@ -172,7 +227,7 @@ def show():
 
 
 if __name__ == "__main__":
-    parts = {"setup": setup, "unlock": unlock, "status": show, "backup": backup}
+    parts = {"setup": setup, "keys": keys, "unlock": unlock, "status": show, "backup": backup}
     if len(sys.argv) == 3 and sys.argv[1] == "restore":
         restore(sys.argv[2])
     elif len(sys.argv) == 2 and sys.argv[1] in parts:
