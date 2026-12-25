@@ -73,6 +73,60 @@ spec:
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: Application
+metadata: {name: cert-manager, namespace: argocd, annotations: {argocd.argoproj.io/sync-wave: "0"}}
+spec:
+  project: default
+  destination: {server: "https://kubernetes.default.svc", namespace: cert-manager}
+  sources:
+    - repoURL: https://charts.jetstack.io
+      chart: cert-manager
+      targetRevision: v1.21.3
+      helm: {releaseName: cert-manager, valueFiles: [$settings/infrastructure/bootstrap/cert-manager.yaml]}
+    - {repoURL: "https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-.git", targetRevision: main, ref: settings}
+  syncPolicy:
+    automated: {selfHeal: true, prune: true}
+    # A fresh cluster downloads everything first, so keep trying.
+    retry: {limit: -1, backoff: {duration: 10s, factor: 2, maxDuration: 1m}}
+    syncOptions: [CreateNamespace=true, ServerSideApply=true]
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: external-secrets, namespace: argocd, annotations: {argocd.argoproj.io/sync-wave: "0"}}
+spec:
+  project: default
+  destination: {server: "https://kubernetes.default.svc", namespace: external-secrets}
+  sources:
+    - repoURL: https://charts.external-secrets.io
+      chart: external-secrets
+      targetRevision: 2.15.0
+      helm: {releaseName: external-secrets, valueFiles: [$settings/infrastructure/bootstrap/external-secrets.yaml]}
+    - {repoURL: "https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-.git", targetRevision: main, ref: settings}
+  syncPolicy:
+    automated: {selfHeal: true, prune: true}
+    # A fresh cluster downloads everything first, so keep trying.
+    retry: {limit: -1, backoff: {duration: 10s, factor: 2, maxDuration: 1m}}
+    syncOptions: [CreateNamespace=true, ServerSideApply=true]
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: vault, namespace: argocd, annotations: {argocd.argoproj.io/sync-wave: "1"}}
+spec:
+  project: default
+  destination: {server: "https://kubernetes.default.svc", namespace: vault}
+  sources:
+    - repoURL: https://helm.releases.hashicorp.com
+      chart: vault
+      targetRevision: 0.35.0
+      helm: {releaseName: vault, valueFiles: [$settings/infrastructure/bootstrap/vault.yaml]}
+    - {repoURL: "https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-.git", targetRevision: main, ref: settings}
+  syncPolicy:
+    automated: {selfHeal: true, prune: true}
+    # A fresh cluster downloads everything first, so keep trying.
+    retry: {limit: -1, backoff: {duration: 10s, factor: 2, maxDuration: 1m}}
+    syncOptions: [CreateNamespace=true, ServerSideApply=true]
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
 metadata: {name: cnpg, namespace: argocd, annotations: {argocd.argoproj.io/sync-wave: "0"}}
 spec:
   project: default
@@ -82,6 +136,24 @@ spec:
       chart: cloudnative-pg
       targetRevision: 0.30.0
       helm: {releaseName: cnpg, valueFiles: [$settings/infrastructure/bootstrap/cnpg.yaml]}
+    - {repoURL: "https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-.git", targetRevision: main, ref: settings}
+  syncPolicy:
+    automated: {selfHeal: true, prune: true}
+    # A fresh cluster downloads everything first, so keep trying.
+    retry: {limit: -1, backoff: {duration: 10s, factor: 2, maxDuration: 1m}}
+    syncOptions: [CreateNamespace=true, ServerSideApply=true]
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: kyverno, namespace: argocd, annotations: {argocd.argoproj.io/sync-wave: "0"}}
+spec:
+  project: default
+  destination: {server: "https://kubernetes.default.svc", namespace: kyverno}
+  sources:
+    - repoURL: https://kyverno.github.io/kyverno
+      chart: kyverno
+      targetRevision: 3.10.0
+      helm: {releaseName: kyverno, valueFiles: [$settings/infrastructure/bootstrap/kyverno.yaml]}
     - {repoURL: "https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-.git", targetRevision: main, ref: settings}
   syncPolicy:
     automated: {selfHeal: true, prune: true}
@@ -168,6 +240,19 @@ spec:
   project: default
   destination: {server: "https://kubernetes.default.svc", namespace: idp-system}
   source: {repoURL: "https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-.git", targetRevision: main, path: infrastructure/platform/settings}
+  syncPolicy:
+    automated: {selfHeal: true, prune: true}
+    # A fresh cluster downloads everything first, so keep trying.
+    retry: {limit: -1, backoff: {duration: 10s, factor: 2, maxDuration: 1m}}
+    syncOptions: [CreateNamespace=true, ServerSideApply=true]
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: policies, namespace: argocd, annotations: {argocd.argoproj.io/sync-wave: "1"}}
+spec:
+  project: default
+  destination: {server: "https://kubernetes.default.svc", namespace: idp-system}
+  source: {repoURL: "https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-.git", targetRevision: main, path: infrastructure/platform/policies}
   syncPolicy:
     automated: {selfHeal: true, prune: true}
     # A fresh cluster downloads everything first, so keep trying.

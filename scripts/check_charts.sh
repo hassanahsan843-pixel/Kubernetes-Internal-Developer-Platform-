@@ -19,6 +19,7 @@ service --set workload=worker > /tmp/worker.yaml
 for strategy in canary bluegreen rolling recreate; do
   service --set hostname=x.test,strategy=$strategy,release=r1,env.MODE=fast > /tmp/$strategy.yaml
 done
+service --set hostname=x.test,secrets.API_KEY=3,previousSecrets.API_KEY=2 > /tmp/secrets.yaml
 for name in dev staging production; do environment service=x,environment=$name > /tmp/$name.yaml; done
 
 grep -q '^  replicas: 2' /tmp/web.yaml || fail "replicas are missing"
@@ -32,6 +33,10 @@ refuse service --set hostname=x.test,autoscaling.min=1
 refuse service --set hostname=x.test,strategy=other
 refuse service --set hostname=x.test,check.path=http://elsewhere
 refuse service --set workload=worker,strategy=canary
+[ "$(grep -c 'kind: ExternalSecret' /tmp/secrets.yaml)" = 2 ] || fail "the old secret is gone too early"
+refuse grep ExternalSecret /tmp/web.yaml
+refuse service --set hostname=x.test,secrets.api-key=1
+refuse service --set hostname=x.test --set-string secrets.API_KEY=value  # a version, never a value
 refuse environment service=x,environment=qa
 refuse environment service=X,environment=dev
 

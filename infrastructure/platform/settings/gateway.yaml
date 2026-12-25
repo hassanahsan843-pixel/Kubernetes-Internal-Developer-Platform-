@@ -1,4 +1,4 @@
-# Entry point for all HTTP traffic. NodePort 30080 is host port 28080.
+# Entry point for all traffic. NodePort 30080 is host port 28080, and 30443 is 28443.
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: EnvoyProxy
 metadata: {name: nodeport, namespace: envoy-gateway-system}
@@ -26,7 +26,7 @@ spec:
       envoyService:
         type: NodePort
         externalTrafficPolicy: Cluster
-        patch: {type: StrategicMerge, value: {spec: {ports: [{name: http-80, port: 80, nodePort: 30080, protocol: TCP}]}}}
+        patch: {type: StrategicMerge, value: {spec: {ports: [{name: http-80, port: 80, nodePort: 30080, protocol: TCP}, {name: https-443, port: 443, nodePort: 30443, protocol: TCP}]}}}
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: GatewayClass
@@ -40,4 +40,11 @@ kind: Gateway
 metadata: {name: idp, namespace: envoy-gateway-system}
 spec:
   gatewayClassName: idp
-  listeners: [{name: http, port: 80, protocol: HTTP, allowedRoutes: {namespaces: {from: All}}}]
+  listeners:
+    # Both ports are open on this computer only. The platform's own checks use the first one.
+    - {name: http, port: 80, protocol: HTTP, allowedRoutes: {namespaces: {from: All}}}
+    - name: https
+      port: 443
+      protocol: HTTPS
+      allowedRoutes: {namespaces: {from: All}}
+      tls: {mode: Terminate, certificateRefs: [{name: gateway-certificate}]}

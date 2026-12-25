@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { line, round } from "../components/Chart";
 import { lasted } from "../features/Incidents";
 import { arrange } from "../features/Monitoring";
+import { old } from "../features/Security";
 import { left, share } from "../features/Objectives";
 import { App } from "./App";
 
@@ -482,4 +483,73 @@ test("the overview calls what it cannot know unknown", async () => {
   await screen.findByText("1 open, the worst has severity 2");
   await screen.findByText("1 of 1 missed");
   expect((await screen.findAllByText("Unknown")).length).toBe(4);
+});
+
+const RUNNING = {
+  service_id: "s1", service: "shop-api", environment: "dev", artifact_id: "b1", commit_sha: "abcdef0123", vulnerabilities: {},
+  scanned_at: new Date().toISOString(), violations: [], can_edit: false,
+};
+const EXCEPTION = {
+  id: "x1", service_id: "s1", service: "shop-api", environment: "dev", policy: "require-probes", reason: "The probe comes next week", state: "waiting",
+  requested_by: "dev@idp.test", created_at: "2027-01-15T08:00:00Z", expires_at: "2027-01-22T08:00:00Z", decided_by: null, comment: "", in_cluster: false,
+  can_decide: false, can_end: false,
+};
+function security(place: object, policies = "checked", exceptions: object[] = []) {
+  replies["GET /security/overview"] = { body: { policies, places: [{ ...RUNNING, ...place }] } };
+  replies["GET /security/findings"] = { body: { items: [], total: 0 } };
+  replies["GET /security/exceptions"] = { body: exceptions };
+}
+
+test("a service is called safe only when somebody looked", async () => {
+  security({ violations: null, scanned_at: null }, "unknown");
+  open("/security");
+  await screen.findByText(/nobody knows/);
+  expect(screen.getAllByText("Unknown")).toHaveLength(2);
+  expect(screen.getByText("Never")).toBeTruthy();
+  expect(screen.queryByText("All kept")).toBeNull();
+  expect(screen.queryByText("None known")).toBeNull();
+  expect(old(null)).toBe(true);
+  expect(old("2027-01-15T08:00:00Z", Date.parse("2027-01-18T08:00:00Z"))).toBe(true);
+  expect(old("2027-01-15T08:00:00Z", Date.parse("2027-01-16T08:00:00Z"))).toBe(false);
+});
+test("broken policies and vulnerabilities are shown", async () => {
+  security({ violations: [{ policy: "require-probes", about: "Pod p", message: "No probe" }], vulnerabilities: { critical: 2, low: 1 } });
+  open("/security");
+  await screen.findByText("1 broken");
+  expect(screen.getByText("No probe")).toBeTruthy();
+  expect(screen.getByText("2 critical")).toBeTruthy();
+});
+test("only a person who may decide on an exception gets the buttons", async () => {
+  security({}, "checked", [EXCEPTION]);
+  open("/security");
+  await screen.findByText("The probe comes next week");
+  expect(screen.queryByRole("button", { name: "Allow it" })).toBeNull();
+  cleanup();
+  security({}, "checked", [{ ...EXCEPTION, can_decide: true }]);
+  replies["POST /security/exceptions/x1/decision"] = { body: { ...EXCEPTION, state: "active" } };
+  const user = open("/security");
+  await user.type(await screen.findByLabelText("Comment"), "Fine");
+  await user.click(screen.getByRole("button", { name: "Allow it" }));
+  await waitFor(() => expect(sent.find((s) => s.method === "POST")?.body).toEqual({ decision: "approved", comment: "Fine" }));
+});
+
+test("a secret is sent once and never shown again", async () => {
+  const path = "/services/s1/environments/dev/secrets";
+  const secret = { name: "API_KEY", version: 2, changed_by: "dev@idp.test", changed_at: "2027-01-15T08:00:00Z", in_use: 1 };
+  replies[`GET ${path}`] = { body: { service: "shop-api", can_change: true, items: [secret] } };
+  replies[`PUT ${path}/API_KEY`] = { body: {} };
+  const user = open(path);
+  await screen.findByText("Still version 1");
+  await user.type(screen.getByLabelText("Name"), "API_KEY");
+  await user.type(screen.getByLabelText("Value"), "hush");
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(screen.getByLabelText<HTMLTextAreaElement>("Value").value).toBe(""));
+  expect(sent.find((s) => s.method === "PUT")?.body).toEqual({ value: "hush" });
+  expect(JSON.stringify(client.getMutationCache().getAll().map((m) => m.state))).not.toContain("hush");
+  cleanup();
+  replies[`GET ${path}`] = { body: { service: "shop-api", can_change: false, items: [secret] } };
+  open(path);
+  await screen.findByText("Still version 1");
+  expect(screen.queryByRole("button")?.textContent).not.toBe("Remove");
+  expect(screen.queryByLabelText("Value")).toBeNull();
 });

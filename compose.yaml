@@ -97,7 +97,11 @@ services:
     <<: *backend
     command: [python, -m, app.workers.main]
     ports: ["127.0.0.1:28001:9100"]  # numbers for Prometheus
-    mem_limit: 512m
+    mem_limit: 640m  # a scan needs about half of it
+    environment:
+      <<: *backend-env
+      IDP_SCANNER_CACHE: /var/lib/idp-scanner
+    volumes: ["scanner:/var/lib/idp-scanner"]
     restart: unless-stopped
     stop_grace_period: 25s
     depends_on: {migrate: {condition: service_completed_successfully}}
@@ -146,5 +150,6 @@ services:
       retries: 12
 
 volumes:
+  scanner:
   terraform-plans:
   postgres:

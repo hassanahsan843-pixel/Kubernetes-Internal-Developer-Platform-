@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     github_app_private_key: SecretStr = SecretStr("")
     # A classic token with only read:packages. The registry does not accept GitHub Apps.
     registry_token: SecretStr = SecretStr("")
+    # Where the list of known vulnerabilities is kept between scans. Empty switches scans off.
+    scanner_cache: str = ""
     github_webhook_secret: SecretStr = SecretStr("")  # empty means webhooks are refused
     # A cluster account that can only read. Empty means every environment shows as unknown.
     cluster_url: str = ""

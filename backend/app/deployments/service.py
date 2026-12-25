@@ -31,6 +31,7 @@ from app.environments.models import Environment
 from app.pipelines import evidence
 from app.pipelines.models import Artifact
 from app.reliability import incidents
+from app.security import service as security
 from app.templates.models import Template, TemplateVersion
 
 log = logging.getLogger(__name__)
@@ -196,6 +197,10 @@ def refusal(session: Session, deployment: Deployment, place: ServiceEnvironment,
                Environment.slug == "staging").limit(1)
     ):  # fmt: skip
         return "Production needs the same image to have succeeded in staging first."
+    if environment.requires_approval:
+        found = security.refusal(session, artifact, place.id)
+        if found:
+            return found
     failed = session.scalar(
         select(Deployment)
         .where(Deployment.service_environment_id == place.id, Deployment.id != deployment.id,

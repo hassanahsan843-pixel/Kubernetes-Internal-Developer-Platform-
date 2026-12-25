@@ -1,0 +1,7 @@
+# Makes and renews the certificate of the gateway.
+crds: {enabled: true}
+resources: {requests: {cpu: 10m, memory: 48Mi}, limits: {memory: 192Mi}}
+webhook: {resources: {requests: {cpu: 10m, memory: 24Mi}, limits: {memory: 128Mi}}}
+cainjector: {resources: {requests: {cpu: 10m, memory: 48Mi}, limits: {memory: 256Mi}}}
+startupapicheck: {enabled: false}
+prometheus: {enabled: true, servicemonitor: {enabled: true}}

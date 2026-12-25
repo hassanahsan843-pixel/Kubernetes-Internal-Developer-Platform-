@@ -1,0 +1,33 @@
+# Rules for every address of a service. They apply where a namespace carries the label idp/service,
+# so they can never stop the parts of the cluster itself, even when Kyverno is not running.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata: {name: restrict-public-routes}
+spec:
+  failurePolicy: Fail
+  validationActions: [Audit]
+  matchConstraints:
+    namespaceSelector: {matchExpressions: [{key: idp/service, operator: Exists}]}
+    resourceRules:
+      - {apiGroups: [gateway.networking.k8s.io], apiVersions: ["*"], operations: [CREATE, UPDATE], resources: [httproutes]}
+  validations:
+    - message: A service is reachable under its own address only. Another one needs an approved exception.
+      expression: >-
+        object.spec.?hostnames.orValue([]).size() > 0 && object.spec.hostnames.all(h,
+        h == namespaceObject.metadata.labels['idp/service'] + '.' +
+        namespaceObject.metadata.labels['idp/environment'] + '.idp.localhost')
+---
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata: {name: restrict-public-services}
+spec:
+  failurePolicy: Fail
+  validationActions: [Audit]
+  matchConstraints:
+    namespaceSelector: {matchExpressions: [{key: idp/service, operator: Exists}]}
+    resourceRules:
+      - {apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [services]}
+  validations:
+    - message: Only the gateway may be reachable from outside. Use the type ClusterIP.
+      expression: >-
+        object.spec.?type.orValue('ClusterIP') == 'ClusterIP' && object.spec.?externalIPs.orValue([]).size() == 0

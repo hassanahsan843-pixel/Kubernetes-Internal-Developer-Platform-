@@ -25,6 +25,7 @@ spec:
     - {group: "gateway.networking.k8s.io", kind: HTTPRoute}
     - {group: "gateway.envoyproxy.io", kind: BackendTrafficPolicy}
     - {group: "monitoring.coreos.com", kind: PodMonitor}
+    - {group: "external-secrets.io", kind: ExternalSecret}
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
@@ -48,6 +49,7 @@ spec:
     - {group: "gateway.networking.k8s.io", kind: HTTPRoute}
     - {group: "gateway.envoyproxy.io", kind: BackendTrafficPolicy}
     - {group: "monitoring.coreos.com", kind: PodMonitor}
+    - {group: "external-secrets.io", kind: ExternalSecret}
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
@@ -71,6 +73,7 @@ spec:
     - {group: "gateway.networking.k8s.io", kind: HTTPRoute}
     - {group: "gateway.envoyproxy.io", kind: BackendTrafficPolicy}
     - {group: "monitoring.coreos.com", kind: PodMonitor}
+    - {group: "external-secrets.io", kind: ExternalSecret}
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet
@@ -158,6 +161,30 @@ spec:
   project: idp-rules
   destination: {server: "https://kubernetes.default.svc", namespace: monitoring}
   source: {repoURL: "https://github.com/Kubernetes-Internal-Dev-Platform/idp-gitops.git", targetRevision: main, path: rules}
+  syncPolicy:
+    automated: {selfHeal: true, prune: true, allowEmpty: true}
+    retry: {limit: -1, backoff: {duration: 10s, factor: 2, maxDuration: 1m}}
+    syncOptions: [ServerSideApply=true]
+---
+# Exceptions from policies that a security engineer approved. Nothing but exceptions, and only where
+# Kyverno accepts them.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata: {name: idp-exceptions, namespace: argocd}
+spec:
+  description: Approved exceptions from policies
+  sourceRepos: [https://github.com/Kubernetes-Internal-Dev-Platform/idp-gitops.git]
+  destinations: [{server: "https://kubernetes.default.svc", namespace: kyverno}]
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist: [{group: "policies.kyverno.io", kind: PolicyException}]
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: policy-exceptions, namespace: argocd}
+spec:
+  project: idp-exceptions
+  destination: {server: "https://kubernetes.default.svc", namespace: kyverno}
+  source: {repoURL: "https://github.com/Kubernetes-Internal-Dev-Platform/idp-gitops.git", targetRevision: main, path: exceptions}
   syncPolicy:
     automated: {selfHeal: true, prune: true, allowEmpty: true}
     retry: {limit: -1, backoff: {duration: 10s, factor: 2, maxDuration: 1m}}

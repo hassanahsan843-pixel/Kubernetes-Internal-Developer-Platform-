@@ -15,7 +15,7 @@ api:
   resources: {requests: {cpu: 50m, memory: 192Mi}, limits: {memory: 384Mi}}
 worker:
   replicas: 1
-  resources: {requests: {cpu: 50m, memory: 256Mi}, limits: {memory: 512Mi}}
+  resources: {requests: {cpu: 50m, memory: 256Mi}, limits: {memory: 640Mi}}
 portal:
   replicas: 2
   resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {memory: 64Mi}}

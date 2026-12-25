@@ -100,7 +100,8 @@ export function ResourceExplorer() {
           <Title>{data.service} in {environment}</Title>
           <p className="mb-6">
             <Health data={data} /> · <Link to={`/applications/${data.application_id}`} className="link">Application</Link> ·{" "}
-            <Link to={`/services/${id}/environments/${environment}/monitoring`} className="link">Metrics, traces and logs</Link> · namespace{" "}
+            <Link to={`/services/${id}/environments/${environment}/monitoring`} className="link">Metrics, traces and logs</Link> ·{" "}
+            <Link to={`/services/${id}/environments/${environment}/secrets`} className="link">Secrets</Link> · namespace{" "}
             <span className="font-mono text-sm">{data.namespace}</span> · seen at {new Date(data.observed_at).toLocaleTimeString()}
           </p>
           <Release service={id} environment={environment} />

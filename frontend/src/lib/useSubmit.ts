@@ -11,6 +11,7 @@ export function useSubmit<T>(refresh: string[][], onDone?: (result: T) => void) 
   const client = useQueryClient();
   const attempt = useRef({ content: "", key: "" });
   return useMutation({
+    gcTime: 0, // what was sent may be a secret, so a finished change is forgotten
     mutationFn: async (r: { path: string; method: string; body?: unknown; ifMatch?: string }) => {
       const content = JSON.stringify(r);
       if (attempt.current.content !== content) {

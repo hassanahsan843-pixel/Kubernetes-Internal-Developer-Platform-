@@ -15,6 +15,7 @@ README = """# Desired state
 
 What should be running, one file per service and environment: `services/NAME/ENVIRONMENT.json`.
 The alerts that follow from the objectives of a service are in `rules/`.
+Approved exceptions from policies are in `exceptions/`.
 The platform writes these files and Argo CD applies them. To change something, use the platform,
 because a change made here by hand is replaced by the next deployment.
 """
@@ -80,6 +81,11 @@ def prepare() -> str:
             text = b"Alert rules, written by the platform from the objectives of each service.\n"
             github._call("PUT", f"{base}/contents/rules/README.md", json={
                 "message": "Make a place for alert rules", "branch": "main",
+                "content": b64encode(text).decode()})  # fmt: skip
+        if not github._call("GET", f"{base}/contents/exceptions/README.md", missing_ok=True):
+            text = b"Approved exceptions from policies, written by the platform. Each one ends.\n"
+            github._call("PUT", f"{base}/contents/exceptions/README.md", json={
+                "message": "Make a place for exceptions", "branch": "main",
                 "content": b64encode(text).decode()})  # fmt: skip
         rules = github._call("GET", f"{base}/rulesets")
         if not rules:

@@ -1,0 +1,34 @@
+# This cluster's own certificate authority. Its key is made in the cluster and never leaves it, so a
+# new cluster has a new one. To trust it on this computer, see docs/engineering/g9-results.md.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata: {name: self-signed}
+spec: {selfSigned: {}}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: idp-authority, namespace: cert-manager}
+spec:
+  isCA: true
+  commonName: Local developer platform
+  secretName: idp-authority
+  duration: 43800h  # 5 years
+  privateKey: {algorithm: ECDSA, size: 384, rotationPolicy: Never}
+  issuerRef: {name: self-signed, kind: ClusterIssuer}
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata: {name: idp-authority}
+spec: {ca: {secretName: idp-authority}}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: gateway, namespace: envoy-gateway-system}
+spec:
+  secretName: gateway-certificate
+  duration: 2160h
+  renewBefore: 720h
+  privateKey: {algorithm: ECDSA, size: 256, rotationPolicy: Always}
+  usages: [server auth]
+  dnsNames: ["*.idp.localhost", "*.dev.idp.localhost", "*.staging.idp.localhost", "*.production.idp.localhost"]
+  issuerRef: {name: idp-authority, kind: ClusterIssuer}

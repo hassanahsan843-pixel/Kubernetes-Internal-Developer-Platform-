@@ -122,7 +122,8 @@ def hostname(service: str, environment: str) -> str:
 
 
 def chart_values(settings: ServiceSettings, *, service: str, environment: str, worker: bool,
-                 image: str, commit: str, release: str) -> dict:  # fmt: skip
+                 image: str, commit: str, release: str,
+                 secrets: dict[str, int], previous_secrets: dict[str, int]) -> dict:  # fmt: skip
     scale = settings.autoscaling
     return {
         "image": image, "version": commit, "release": release,
@@ -136,6 +137,9 @@ def chart_values(settings: ServiceSettings, *, service: str, environment: str, w
                          "memory": f"{settings.memory_mb // 2}Mi"},
             "limits": {"memory": f"{settings.memory_mb}Mi"},
         },
+        # Names and versions only. The old set stays until the old pods are gone.
+        "secrets": secrets,
+        "previousSecrets": previous_secrets if previous_secrets != secrets else {},
         "env": settings.env, "deadlineSeconds": settings.ready_seconds,
         "canary": {"steps": settings.canary_steps},
         "check": {"path": settings.check.path, "expect": str(settings.check.expect or "")},

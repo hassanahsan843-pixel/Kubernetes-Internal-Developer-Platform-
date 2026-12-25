@@ -86,10 +86,22 @@ def access_files():
     (folder / "idp-internal.yaml").write_text(inside, encoding="ascii", newline="\n")
 
 
+def open_vault():
+    """Set Vault up as soon as it runs. Returns whether it is open."""
+    found = subprocess.run([*KUBE, "get", "pod", "vault-0", "-n", "vault", "-o",
+                            "jsonpath={.status.containerStatuses[0].ready}"],
+                           capture_output=True, text=True, check=False)  # fmt: skip
+    if found.stdout != "true":
+        return False
+    command = [sys.executable, "scripts/vault.py", "setup"]
+    return subprocess.run(command, cwd=ROOT, check=False).returncode == 0
+
+
 def healthy(minutes=25):
     """Wait until Argo CD reports that everything it installs is in place and works."""
-    until, last = time.monotonic() + minutes * 60, None
+    until, last, opened = time.monotonic() + minutes * 60, None, False
     while time.monotonic() < until:
+        opened = opened or open_vault()
         found = subprocess.run([*KUBE, "get", "applications", "-n", "argocd", "-o", "json"],
                                capture_output=True, text=True, check=False)  # fmt: skip
         waiting = ["everything"]

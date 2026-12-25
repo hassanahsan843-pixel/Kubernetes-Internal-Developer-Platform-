@@ -1,0 +1,23 @@
+# Checks every pod of a service before it may start. The policies are in infrastructure/platform/policies.
+config:
+  # Only namespaces of services are ever sent here. If this program stops, new pods of services wait,
+  # and everything else in the cluster goes on.
+  webhooks:
+    namespaceSelector: {matchExpressions: [{key: idp/service, operator: Exists}]}
+features:
+  # An exception is a file in Git with a reason, an approver and an end date.
+  policyExceptions: {enabled: true, namespace: kyverno}
+  generateValidatingAdmissionPolicy: {enabled: false}
+  logging: {format: json}
+  registryClient: {credentialHelpers: [default]}
+admissionController:
+  replicas: 1
+  container:
+    resources: {requests: {cpu: 50m, memory: 160Mi}, limits: {memory: 448Mi}}
+  serviceMonitor: {enabled: true, namespace: kyverno}
+reportsController:
+  resources: {requests: {cpu: 20m, memory: 96Mi}, limits: {memory: 256Mi}}
+# Nothing is changed, made or removed by policies here, so the programs for that stay off.
+backgroundController: {enabled: false}
+cleanupController: {enabled: false}
+crds: {migration: {enabled: false}}

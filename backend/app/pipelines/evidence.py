@@ -150,6 +150,11 @@ def check(image: str, expected: Expected, token: str = "") -> Evidence:
         raise Rejected("The signed evidence is incomplete.") from error
 
 
+def contents(image: str, expected: Expected, token: str = "") -> dict:
+    """The signed list of what is inside the image."""
+    return _statement("cyclonedx", expected.signers[0], expected, image, token)
+
+
 def _signer(expected: Expected, image: str, token: str) -> str:
     """The allowed pipeline that signed this image for the expected commit."""
     for signer in expected.signers:
