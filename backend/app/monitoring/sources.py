@@ -144,6 +144,14 @@ def overview(environment: str, cluster=Cluster) -> dict[str, Overview]:
     return {namespace: Overview(**values) for namespace, values in seen.items()}
 
 
+def not_measured(cluster=Cluster) -> list[str]:
+    """Parts of the platform and the cluster that have given no numbers for minutes."""
+    query = 'ALERTS{alertname="NotMeasured",alertstate="firing"}'
+    with cluster() as api:
+        found = _found(api.get(f"{PROMETHEUS}/query", query=query))
+    return sorted({item["metric"].get("app") or item["metric"].get("job", "?") for item in found})
+
+
 # --- Logs ---
 
 

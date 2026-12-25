@@ -6,9 +6,10 @@ recording it. Each job therefore checks the current state before acting.
 
 import logging
 import uuid
+from datetime import timedelta
 
 import procrastinate
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app import models as _models  # noqa: F401
@@ -348,12 +349,12 @@ def compare_risk(timestamp: int) -> None:
 @jobs.task(name="retention.clean", queueing_lock="retention", retry=_retry)
 def clean_expired(timestamp: int) -> None:
     with Session(get_engine()) as session, session.begin():
-        for model, column, keep in (
-            (LoginSession, LoginSession.expires_at, "7 days"),
-            (StoredResponse, StoredResponse.created_at, "7 days"),
-            (WebhookDelivery, WebhookDelivery.received_at, "30 days"),
+        for model, column, days in (
+            (LoginSession, LoginSession.expires_at, 7),
+            (StoredResponse, StoredResponse.created_at, 7),
+            (WebhookDelivery, WebhookDelivery.received_at, 30),
         ):
-            session.execute(delete(model).where(column < func.now() - text(f"interval '{keep}'")))
+            session.execute(delete(model).where(column < func.now() - timedelta(days=days)))
 
 
 @jobs.periodic(cron="* * * * * */10")

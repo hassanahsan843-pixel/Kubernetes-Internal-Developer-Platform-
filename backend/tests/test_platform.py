@@ -1,3 +1,4 @@
+import asyncio
 import os
 import subprocess
 import sys
@@ -5,13 +6,15 @@ import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
+import httpx
 import psycopg
 import pytest
 from sqlalchemy import func, select, text
 
 from app.applications.models import Application
 from app.audit.service import AuditLog, record, verify
-from app.workers.jobs import activate_application, enqueue
+from app.main import app
+from app.workers.jobs import activate_application, clean_expired, enqueue
 from tests.conftest import key, unique
 
 # --- Requests that arrive twice or at the same time ---
@@ -225,3 +228,28 @@ def test_a_failed_job_can_be_retried_by_an_operator(signed_in, db, superuser):
     state = superuser.execute("SELECT status::text FROM procrastinate_jobs WHERE id = %s", [job])
     assert state.fetchone() == ("todo",)
     assert operator.post(f"/api/v1/jobs/{job}/retry").status_code == 404
+
+
+def test_many_people_at_once(signed_in):
+    """More requests than threads and connections together. They must not block each other."""
+    cookie = dict(signed_in("developer").http.cookies)
+
+    async def crowd():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app), cookies=cookie,
+                                     base_url="https://testserver") as client:  # fmt: skip
+            return await asyncio.gather(*(client.get("/api/v1/deployments") for _ in range(200)))
+
+    assert {reply.status_code for reply in asyncio.run(crowd())} == {200}
+
+
+def test_old_sessions_are_removed_and_young_ones_stay(signed_in, db, superuser):
+    def left():
+        rows = superuser.execute("SELECT user_id::text FROM sessions").fetchall()
+        return {row[0] for row in rows}
+
+    old, young = signed_in("developer").id, signed_in("developer").id
+    for person, days in ((old, 8), (young, 6)):
+        superuser.execute("UPDATE sessions SET expires_at = now() - make_interval(days => %s)"
+                          " WHERE user_id = %s", [days, person])  # fmt: skip
+    clean_expired(0)
+    assert old not in left() and young in left()

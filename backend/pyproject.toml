@@ -9,7 +9,7 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest", "ruff"]
+dev = ["pytest", "pytest-cov", "ruff", "schemathesis"]
 
 [tool.uv]
 package = false
@@ -18,6 +18,10 @@ exclude-newer = "2026-12-15T00:00:00Z"
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
+
+[tool.coverage.run]
+source = ["app"]
+data_file = "/tmp/.coverage"
 
 [tool.ruff]
 line-length = 100

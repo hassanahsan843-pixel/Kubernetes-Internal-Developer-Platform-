@@ -1,8 +1,8 @@
-"""Check the alert rules that the platform generates, with Prometheus' own test tool.
+"""Check the alert rules of the services and the platform, with Prometheus' own test tool.
 
 Usage: python scripts/check_slo_rules.py
 Feeds made-up traffic to the rules and compares numbers and alerts with values worked out by
-hand. Needs Docker, no cluster.
+hand. Every alert must name a guide that exists. Needs Docker, no cluster.
 """
 
 import json
@@ -12,6 +12,8 @@ import sys
 import tempfile
 from pathlib import Path
 from uuid import UUID
+
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
@@ -51,7 +53,8 @@ def case(name, item, series, burning, numbers=()):
         "name": name, "interval": "1m", "input_series": series,
         "alert_rule_test": [
             {"eval_time": f"{minute}m", "alertname": "ErrorBudgetBurn", "exp_alerts": [
-                {"exp_labels": labels | {"burn": burn}, "exp_annotations": {"summary": text[burn]}}
+                {"exp_labels": labels | {"burn": burn}, "exp_annotations": {"summary": text[burn],
+                                                               "runbook": slo.GUIDE}}
                 for burn in names]}
             for minute, names in burning
         ],
@@ -111,10 +114,76 @@ def cases():
     ], [(400, ["fast", "medium", "slow"])], [(400, "slo:error_ratio:rate1h", 0.2)])  # fmt: skip
 
 
+def alert(name, rule, series, labels, summary, runbook, quiet, firing):
+    """An alert of the platform itself: silent at one minute, there at another."""
+    there = [{"exp_labels": labels, "exp_annotations": {"summary": summary, "runbook": runbook}}]
+    return {"name": name, "interval": "1m", "input_series": series, "alert_rule_test": [
+        {"eval_time": f"{quiet}m", "alertname": rule, "exp_alerts": []},
+        {"eval_time": f"{firing}m", "alertname": rule, "exp_alerts": there}]}  # fmt: skip
+
+
+def platform_cases():
+    guide, own = "docs/operations/recovery.md", {"app": "idp-platform", "job": "platform"}
+    up = 'up{app="idp-platform",job="platform"}'
+    text = "Prometheus gets no numbers from "
+    yield alert(
+        "the platform cannot be reached",
+        "NotMeasured",
+        [{"series": up, "values": "1x10 0x20"}],
+        own,
+        text + "idp-platform",
+        guide,
+        14,
+        18,
+    )
+    yield alert("the platform is not even asked", "NotMeasured",
+                [{"series": up, "values": "1x10 stale"}], {"app": "idp-platform"},
+                text + "idp-platform", guide, 14, 18)  # fmt: skip
+    # A new version of a service that is starting is not the platform's trouble.
+    yield alert(
+        "a node is silent, and a service too",
+        "NotMeasured",
+        [
+            {"series": up, "values": "1x30"},
+            {"series": 'up{job="kubelet",namespace="kube-system"}', "values": "1x10 0x20"},
+            {"series": 'up{job="shop",namespace="shop-dev"}', "values": "0x30"},
+        ],
+        {"job": "kubelet", "namespace": "kube-system"},
+        text + "kubelet",
+        guide,
+        14,
+        18,
+    )
+    place = 'namespace="shop-dev"'
+    yield alert(
+        "no pod is ready",
+        "ServiceDown",
+        [
+            {"series": f"kube_replicaset_spec_replicas{{{place}}}", "values": "2x30"},
+            {"series": f'kube_pod_status_ready{{condition="true",{place}}}', "values": "1x10 0x20"},
+        ],
+        {"namespace": "shop-dev", "burn": "down"},
+        "No pod is ready to answer",
+        slo.GUIDE,
+        10,
+        13,
+    )
+
+
+def own_groups():
+    for file in sorted((ROOT / "infrastructure/platform").rglob("*.yaml")):
+        for item in yaml.safe_load_all(file.read_text("utf-8")):
+            if item and item["kind"] == "PrometheusRule":
+                yield from item["spec"]["groups"]
+
+
 def main():
-    tests = list(cases())
+    tests, own = [*cases(), *platform_cases()], list(own_groups())
     with tempfile.TemporaryDirectory(dir=ROOT) as folder:
-        groups = {"groups": slo.rules([WEB, SLOW]) + slo.rules([WORK])}
+        groups = {"groups": slo.rules([WEB, SLOW]) + slo.rules([WORK]) + own}
+        for rule in (r for g in groups["groups"] for r in g["rules"] if "alert" in r):
+            if not (ROOT / rule["annotations"].get("runbook", "missing")).is_file():
+                sys.exit(f"FAIL {rule['alert']} does not say what to do")
         # JSON is also YAML.
         Path(folder, "rules.json").write_text(json.dumps(groups))
         Path(folder, "tests.json").write_text(json.dumps(

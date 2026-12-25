@@ -34,6 +34,7 @@ services:
   postgres:
     image: postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
     mem_limit: 512m
+    restart: unless-stopped
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       IDP_DB_OWNER_PASSWORD: ${IDP_DB_OWNER_PASSWORD}
@@ -50,10 +51,30 @@ services:
       timeout: 5s
       retries: 40
 
+  # Once a day. Check it with: python scripts/database.py drill
+  backup:
+    image: postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    command: [sh, /backup.sh]
+    mem_limit: 256m
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment: {PGPASSWORD: "${POSTGRES_PASSWORD}"}
+    volumes:
+      - backups:/backups
+      - ./infrastructure/dev/backup.sh:/backup.sh:ro
+    depends_on: {postgres: {condition: service_healthy}}
+    healthcheck:
+      test: [CMD-SHELL, "find /backups -name '*.sql.gz' -mmin -1560 | grep -q ."]
+      interval: 60s
+      start_period: 60s
+      start_interval: 2s
+
   keycloak:
     image: quay.io/keycloak/keycloak:26.8.3@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222
     command: [start-dev, --import-realm]
     mem_limit: 1g
+    restart: unless-stopped
     environment:
       KC_DB: postgres
       KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
@@ -84,7 +105,10 @@ services:
 
   api:
     <<: *backend
-    mem_limit: 384m
+    # A Python process uses one processor core, so there are several.
+    command: [sh, -c, "mkdir -p /tmp/numbers && exec python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --no-access-log --workers 4"]
+    environment: {<<: *backend-env, PROMETHEUS_MULTIPROC_DIR: /tmp/numbers}
+    mem_limit: 768m
     restart: unless-stopped
     ports: ["127.0.0.1:28000:8000"]
     depends_on: {migrate: {condition: service_completed_successfully}}
@@ -151,6 +175,7 @@ services:
       retries: 12
 
 volumes:
+  backups:
   scanner:
   terraform-plans:
   postgres:

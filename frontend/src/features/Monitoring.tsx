@@ -48,6 +48,7 @@ export function Monitoring({ me }: { me: Me }) {
   const query = useQuery({
     queryKey: ["monitoring", environment], queryFn: () => get<Health[]>(`/monitoring?environment=${encodeURIComponent(environment)}`), refetchInterval: 10_000,
   });
+  const missing = useQuery({ queryKey: ["missing"], queryFn: () => get<string[]>("/monitoring/missing"), refetchInterval: 60_000 });
   return (
     <>
       <Title action={
@@ -58,6 +59,11 @@ export function Monitoring({ me }: { me: Me }) {
           </select>
         </label>
       }>Monitoring</Title>
+      {!!missing.data?.length && (
+        <p role="status" className="border-warn text-warn mb-4 border-l-4 py-1 pl-3">
+          Not measured for at least 5 minutes: {missing.data.join(", ")}. Nobody would notice trouble there. Tell the platform team.
+        </p>
+      )}
       <Loaded query={query}>
         {(services) => services.length === 0 ? (
           <Empty>None of your services has been set up in this environment yet.</Empty>

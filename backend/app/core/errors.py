@@ -5,7 +5,7 @@ import logging
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from sqlalchemy.exc import InterfaceError, OperationalError
+from sqlalchemy.exc import DataError, InterfaceError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from starlette.exceptions import HTTPException
 
@@ -47,6 +47,12 @@ def install(app: FastAPI) -> None:
             for item in error.errors()
         ]
         return _response(422, "invalid_request", "The request is not valid.", errors=fields)
+
+    @app.exception_handler(DataError)
+    async def value(_: Request, error: DataError):
+        """A value that the database cannot hold, such as a huge number or a NUL character."""
+        log.warning("value refused by the database: %s", type(error.orig).__name__)
+        return _response(422, "invalid_request", "A value is too large or not allowed.")
 
     async def database(_: Request, error: Exception):
         log.error("database unavailable: %s", type(error).__name__)

@@ -26,6 +26,9 @@ grep -q '^  replicas: 2' /tmp/web.yaml || fail "replicas are missing"
 refuse grep '^  replicas:' /tmp/scaled.yaml  # the autoscaler owns it
 refuse grep -E 'kind: (Rollout|HTTPRoute|AnalysisTemplate)' /tmp/worker.yaml
 refuse grep -E 'kind: (Rollout|AnalysisTemplate)' /tmp/rolling.yaml /tmp/recreate.yaml
+# An empty answer must stay an error that is asked again. These would let it pass or end the check.
+refuse grep -E 'inconclusiveLimit|len\(result\)' /tmp/canary.yaml /tmp/bluegreen.yaml
+[ "$(grep -c 'consecutiveErrorLimit: 1000' /tmp/canary.yaml)" = 4 ] || fail "a gate gives up without data"
 refuse service                                                       # web without a hostname
 refuse service --set hostname=x.test --set image=ghcr.io/o/x:latest  # no digest
 refuse service --set hostname=x.test --set resources.limits.memory=null

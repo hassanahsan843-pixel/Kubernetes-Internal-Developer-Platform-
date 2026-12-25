@@ -94,7 +94,7 @@ Argo CD, Grafana and Vault are reached through the gateway at `*.idp.localhost:2
 
 ## 3. Architecture decisions
 
-Each becomes a record in `docs/engineering/technology-decisions.md`. Items marked **▲** change something in the brief.
+These rows are the record of each decision. Items marked **▲** change something in the brief.
 
 | ID | Decision | Reason |
 |---|---|---|

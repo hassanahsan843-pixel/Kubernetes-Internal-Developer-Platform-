@@ -1,5 +1,6 @@
 """Correlation IDs, JSON logs and security headers."""
 
+import asyncio
 import json
 import logging
 import re
@@ -10,6 +11,8 @@ from contextvars import ContextVar
 
 from opentelemetry import trace
 from prometheus_client import Histogram
+
+from app.core.db import AT_ONCE
 
 correlation_id: ContextVar[str] = ContextVar("correlation_id", default="")
 _VALID = re.compile(r"[A-Za-z0-9-]{8,64}")
@@ -58,6 +61,10 @@ def configure_logging() -> None:
 class RequestContext:
     def __init__(self, app):
         self.app = app
+        # A request takes a connection first and a thread afterwards. If more came in than there
+        # are connections, those that wait for one would hold all threads, and those that have
+        # one could not go on. So the others wait here, where they hold nothing.
+        self.turns = asyncio.Semaphore(AT_ONCE)
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -84,7 +91,8 @@ class RequestContext:
         method = scope["method"] if scope["method"] in _METHODS else "OTHER"
         with tracer.start_as_current_span(method, kind=trace.SpanKind.SERVER) as span:
             try:
-                await self.app(scope, receive, send_with_headers)
+                async with self.turns:
+                    await self.app(scope, receive, send_with_headers)
             finally:
                 seconds = time.perf_counter() - started
                 # The path only. Query strings can carry login codes.

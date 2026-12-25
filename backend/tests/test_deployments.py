@@ -1,6 +1,6 @@
 import json
 import uuid
-from base64 import b64decode
+from base64 import b64decode, b64encode
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -729,3 +729,125 @@ def test_events_are_only_added_when_something_changed(world):
         select(DeploymentEvent.message).where(DeploymentEvent.deployment_id == uuid.UUID(second))
     ).all()
     assert found.count("same") == 2  # entering the state, then the first look at it
+
+
+def test_an_image_that_vanished_during_the_approval_is_not_released(world, monkeypatch):
+    waiting = world.deploy(world.build()).json()["id"]
+    world.step(waiting)
+
+    def gone(*_, **__):
+        raise evidence.Rejected("gone")
+
+    monkeypatch.setattr(evidence, "find_digest", gone)
+    done = world.finish(waiting)
+    assert (done["state"], world.git.commits) == ("rejected", [])
+    assert "no longer exists" in done["reason"]
+
+
+def test_drift_is_not_guessed(monkeypatch):
+    monkeypatch.setattr(get_settings(), "cluster_url", "https://cluster.invalid")
+    monkeypatch.setattr(get_settings(), "cluster_token",
+                        type(get_settings().cluster_token)("reader"))  # fmt: skip
+    event = {"message": drift.CHANGED, "lastTimestamp": "2026-01-01T00:00:00Z",
+             "involvedObject": {"name": "environment-of-somebody-else"}}  # fmt: skip
+
+    def scan(answer):
+        fake = FakeCluster()
+        fake.objects["/api/v1/namespaces/argocd/events"] = answer
+        return drift.scan(fake.client)
+
+    class Away:
+        def __enter__(self):
+            raise Unreachable
+
+        def __exit__(self, *_):
+            pass
+
+    assert drift.scan(Away) == 0
+    assert scan({"items": []}) == 0
+    assert scan({"items": [event]}) == 0
+
+
+def test_visitor_requests_are_judged(monkeypatch):
+    """What the platform sends itself: right status, few failures, the new version at the end."""
+    values = {"check": {"expect": "200", "path": "/x"}, "hostname": "a.test", "version": "new"}
+    real = httpx.Client
+
+    def judge(code, version):
+        def answer(request):
+            assert request.headers["host"] == "a.test"
+            if code is None:
+                raise httpx.ConnectError("away")
+            return httpx.Response(code, headers={"x-app-version": version} if version else {})
+
+        monkeypatch.setattr(observe.httpx, "Client", lambda **_: real(
+            transport=httpx.MockTransport(answer), base_url="http://gateway.test"))  # fmt: skip
+        return [gate["result"] for gate in observe.request(values, seconds=0.1)]
+
+    assert judge(200, "new") == ["pass", "pass"]
+    assert judge(200, None) == ["pass", "pass"]
+    assert judge(200, "old") == ["pass", "fail"]
+    assert judge(404, "new") == ["fail", "pass"]
+    assert judge(None, None) == ["fail", "pass"]
+
+
+@pytest.mark.parametrize("path", ["//169.254.169.254/latest", "/ok", "/a/../../b"])
+def test_a_check_cannot_be_steered_to_another_address(monkeypatch, path):
+    """Neither a path that looks like an address nor a redirect leads away from the gateway."""
+    assert chart.Check(path=path).path == path  # it is allowed, so it has to be harmless
+    asked, real = set(), httpx.Client
+
+    def answer(request):
+        asked.add(request.url.host)
+        return httpx.Response(302, headers={"location": "http://169.254.169.254/latest"})
+
+    monkeypatch.setattr(observe.httpx, "Client", lambda **_: real(
+        transport=httpx.MockTransport(answer), base_url="http://gateway.test"))  # fmt: skip
+    values = {"check": {"expect": "", "path": path}, "hostname": "a.test", "version": "v"}
+    observe.request(values, seconds=0.1)
+    assert asked == {"gateway.test"}
+
+
+@pytest.mark.parametrize(
+    "path", ["http://evil.test/", "evil.test", "/x?y=http://evil.test", "/x@evil.test", "/x\ny"]
+)
+def test_a_check_is_only_a_path(path):
+    with pytest.raises(ValueError, match="path"):
+        chart.Check(path=path)
+
+
+def test_the_gitops_repository_is_prepared_once(monkeypatch):
+    files, rules = {"README.md": "Something else"}, []
+
+    class Api:
+        owner = "example-org"
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            pass
+
+        def ensure_repository(self, name, _):
+            return f"https://x/{name}"
+
+        def _call(self, method, url, *, missing_ok=False, json=None):
+            if url.endswith("/rulesets"):
+                if method == "POST":
+                    rules.append([rule["type"] for rule in json["rules"]])
+                return rules
+            name = url.split("/contents/")[1]
+            if method == "PUT":
+                files[name] = b64decode(json["content"]).decode()
+            if name not in files:
+                assert missing_ok
+                return None
+            return {"content": b64encode(files[name].encode()), "sha": "s"}
+
+    monkeypatch.setattr(gitops, "GitHub", Api)
+    assert gitops.prepare().endswith(gitops.REPOSITORY)
+    first = dict(files)
+    gitops.prepare()
+    assert files == first and files["README.md"] == gitops.README
+    assert set(files) == {"README.md", "rules/README.md", "exceptions/README.md"}
+    assert rules == [["deletion", "non_fast_forward"]]
