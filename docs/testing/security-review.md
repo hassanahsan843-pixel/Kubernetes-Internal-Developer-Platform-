@@ -25,7 +25,7 @@ Semgrep cannot read Helm templates. `scripts/check_charts.sh` and `scripts/check
 | **50 people at once blocked the API**, so anyone with an account could have stopped it | Fixed, with a test |
 | **The platform's own code was not scanned**, only that of the services | Fixed |
 | **`main` is not protected.** Argo CD brings it to the cluster, so whoever may push there controls the cluster | Open. The owner has to switch it on in GitHub |
-| Prometheus did not see the platform itself for four hours, and nothing said so | The cause is fixed. There is still no alert for it |
+| Prometheus did not see the platform itself for four hours, and nothing said so | Fixed. The portal names what is not measured. Tried live: shown after 6 minutes, gone a minute after the repair |
 
 ## Accepted, because this runs on one computer
 

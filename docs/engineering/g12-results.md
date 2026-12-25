@@ -51,3 +51,38 @@ Redis is on the brief's list, but the platform does not use it. It only offers i
 | Several releases at once filled the nodes' memory | More memory |
 | The alert for "no pod is ready" had no test | It has one, and every alert must name a guide |
 
+## The six showcases in one sitting
+
+All passed together, in 19 minutes, on the version from `main`.
+
+| Showcase | What was seen |
+|---|---|
+| From a commit to production | 15 min 45 s, with checks, signed image, dev, staging and an approval |
+| Live canary | In an earlier run visitors saw the new version in about 25%, then 50%, then 100% of the answers. 0 of 1,784 requests failed in this one |
+| Rollback by itself | A version with errors went back |
+| Numbers, traces and logs together | From the peak to the log line. 81 of 81 error lines named their trace |
+| Infrastructure that another person approves | 34 of 34 checks: database, cache, storage, a stale plan, a killed runner, a change by hand |
+| Error budget and incident | Opened by itself with the right release, recovered after the repair. The budget counted 775 of 775 failures |
+
+The first attempt failed at the infrastructure test. It starts a foreign program next to a service, and the policies from G9 rightly refused that. The test now asks for an exception, and a security engineer approves it.
+
+## Limits
+
+- Everything ran on one laptop, which also did other work. The numbers are true for it and say little about bigger installations.
+- N2 is met without any reserve.
+- After an outage of the cluster's API, Kubernetes' numbers came back only after about three minutes. A release then takes that much longer.
+- If monitoring is away for more than about two minutes, a canary still goes back. Its own test requests have ended by then.
+- When the registry is away, the platform treats the image as bad, although the image is not to blame. Someone has to give a reason to try it again.
+- Attack and load came from the same computer.
+- An assistant that explains incidents with a language model, optional in the plan, was not built. It needs a decision about costs and about sending logs elsewhere.
+
+## Run it again
+
+| Test | Command |
+|---|---|
+| The six showcases | `python tests/e2e/demonstration.py DEMO_ID SERVICE_ID OWNER/REPOSITORY` |
+| Failures | `python tests/e2e/chaos.py SERVICE_ID`, `python tests/e2e/chaos_mesh.py SERVICE_ID` |
+| Load | `python tests/performance/api.py SERVICE_ID` |
+| 40 releases | `python tests/performance/releases.py 40 SERVICE_ID SERVICE_ID` |
+| Restore | `python scripts/database.py drill` |
+| Twelve steps in the browser | `python tests/browser/scenario.py` |

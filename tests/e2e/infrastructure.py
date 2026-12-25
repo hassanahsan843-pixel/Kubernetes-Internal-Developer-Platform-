@@ -11,6 +11,7 @@ import sys
 import time
 import uuid
 from base64 import b64decode
+from contextlib import contextmanager
 from pathlib import Path
 
 from control_plane import Person
@@ -153,10 +154,16 @@ def sql(requests, connection, query, mode="require"):
               'exec psql "$0" -v ON_ERROR_STOP=1 -Atc "$1"')  # fmt: skip
     where, name = pod(namespace, requests.name), f"sql-{uuid.uuid4().hex[:8]}"
     try:
-        started = kube("debug", where, "-n", namespace, "-i", "-q", f"--container={name}",
-                       f"--image={PSQL}", "--profile=restricted", f"--custom={custom}", "--",
-                       "sh", "-c", script, address, query,
-                       given=secret(connection)["password"] + "\n", check=False)  # fmt: skip
+        # An approved exception takes some seconds to reach the cluster.
+        end = time.monotonic() + 120
+        while True:
+            started = kube("debug", where, "-n", namespace, "-i", "-q", f"--container={name}",
+                           f"--image={PSQL}", "--profile=restricted", f"--custom={custom}", "--",
+                           "sh", "-c", script, address, query,
+                           given=secret(connection)["password"] + "\n", check=False)  # fmt: skip
+            if "denied the request" not in started.stderr or time.monotonic() > end:
+                break
+            time.sleep(3)
     finally:
         custom.unlink()
     # What a short program prints can be gone before kubectl listens, so read its log.
@@ -329,8 +336,33 @@ def delete(requests, item):
     note("nothing is left", not left and requests.resource(item["name"]) is None, left)
 
 
+@contextmanager
+def foreign_images(requests):
+    """The program psql is not one of the platform's images, so the test asks for an exception."""
+    body = {"service_id": requests.service, "environment": "dev", "days": 1,
+            "policy": "allowed-registries", "reason": "psql for the test"}  # fmt: skip
+    status, made = requests.asker.call("POST", "/security/exceptions", body)
+    if status != 201:
+        raise RuntimeError(f"exception: {status} {made}")
+    path, judge = f"/security/exceptions/{made['id']}", Person("security")
+    said = {"decision": "approved", "comment": "For the length of the test"}
+    status, reply = judge.call("POST", f"{path}/decision", said)
+    if status != 200:
+        raise RuntimeError(f"exception: {status} {reply}")
+    try:
+        yield
+    finally:
+        status, reply = judge.call("POST", f"{path}/end")
+        note("the exception ends with the test", status == 200, reply if status != 200 else "")
+
+
 def main():
-    requests, tag = Requests(sys.argv[1]), uuid.uuid4().hex[:5]
+    requests = Requests(sys.argv[1])
+    with foreign_images(requests):
+        everything(requests, uuid.uuid4().hex[:5])
+
+
+def everything(requests, tag):
     item = database(requests, f"orders-{tag}")
     isolation(requests, item["connection"])
     stale(requests, item)

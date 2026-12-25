@@ -103,6 +103,12 @@ def outage(lane, slo, kind):
 
     until(400, measured, 5)
     counted = bad()
+    # Prometheus estimates the edges of each hour, so failures from shortly before move by up to
+    # 2% when they are measured again. A few new ones cannot be told apart from that.
+    place = f'envoy_cluster_name=~"httproute/{lane.name}-production/.+"'
+    recent = ask("query", query=f"sum(increase(envoy_cluster_upstream_rq_xx{{{place},"
+                 'envoy_response_code_class="5"}[2h]))')["result"]  # fmt: skip
+    slack = 2 + 0.02 * (float(recent[0]["value"][1]) if recent else 0)
     with Traffic(lane.host) as traffic:
         time.sleep(30)
         guilty = lane.finish(lane.start(f"late-{kind}"))
@@ -151,10 +157,11 @@ def outage(lane, slo, kind):
     print("alerts:", [e["message"] for e in seen["events"] if e["kind"] == "alert"], flush=True)
 
     failed = sum(code != 200 for code in traffic.seen)
-    until(420, lambda: bad() >= counted + 0.9 * failed, 10)
+    until(420, lambda: bad() >= counted + 0.9 * failed - slack, 10)
     found = bad() - counted
-    note("the budget counts what visitors saw", 0.9 * failed <= found <= 1.1 * failed + 2,
-         f"{found:.0f} counted, {failed} seen by visitors")  # fmt: skip
+    note("the budget counts what visitors saw", 0.9 * failed - slack <= found
+         <= 1.1 * failed + slack, f"{found:.0f} counted, {failed} seen by visitors, "
+         f"{slack:.0f} uncertain")  # fmt: skip
     close(lane, incident, seen["severity"])
 
 
