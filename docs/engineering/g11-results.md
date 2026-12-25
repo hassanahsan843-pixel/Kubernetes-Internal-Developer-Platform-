@@ -24,7 +24,7 @@ The network is 0.05 below logistic regression, with a 95% range of -0.09 to -0.0
 
 Even the best model misses six of ten risky releases. That alone is a reason to let it decide nothing.
 
-- It is off unless `IDP_RISK_ESTIMATES=true`.
+- It is off unless `IDP_RISK_ESTIMATES=true` is in `.env`. Tried live with it on: the estimate was there after 2 seconds, and the release went its usual way.
 - A job estimates each release after it was requested, from what was known before. One day later it writes down what really happened.
 - If something is not known, such as the build time, there is no estimate, and the page says what is missing.
 
