@@ -73,7 +73,8 @@ def main():
             extra = headers() if name == "api" else []
             # -I: warnings do not decide here, judge() does.
             with (OUT / f"{name}.log").open("w", encoding="utf-8") as log:
-                compose("run", "--rm", "--no-deps", "zap", *command, "-I", "-J", f"{name}.json", *extra,
+                compose("run", "--rm", "--no-deps", "zap", *command, *extra,
+                        "-I", "-J", f"{name}.json",
                         stdout=log, stderr=log, timeout=2400)  # fmt: skip
             good &= judge(name)
         code = "import urllib.request as u; print(u.urlopen('http://127.0.0.1:8000/readyz').status)"
