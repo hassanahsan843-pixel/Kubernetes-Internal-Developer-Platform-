@@ -4,6 +4,7 @@ import { Loaded, Problem } from "../components/ui";
 import { ApplicationDetails } from "../features/ApplicationDetails";
 import { AuditLog } from "../features/AuditLog";
 import { Catalog } from "../features/Catalog";
+import { Costs } from "../features/Costs";
 import { CreateService, CreationProgress } from "../features/CreateService";
 import { Dashboard } from "../features/Dashboard";
 import { DeploymentDetails, Deployments } from "../features/Deployments";
@@ -66,6 +67,7 @@ function Shell({ me }: { me: Me }) {
     ["/incidents", "Incidents", can(me, "catalog.read")],
     ["/security", "Security", can(me, "catalog.read")],
     ["/infrastructure", "Infrastructure", can(me, "catalog.read")],
+    ["/costs", "Costs", can(me, "catalog.read")],
     ["/templates", "Templates", can(me, "catalog.read")],
     ["/teams", "Teams", can(me, "catalog.read")],
     ["/audit", "Audit log", can(me, "audit.read")],
@@ -126,6 +128,7 @@ function Shell({ me }: { me: Me }) {
               <Route path="/incidents/:id" element={<IncidentDetails />} />
               <Route path="/security" element={<Security me={me} />} />
               <Route path="/security/exceptions/new" element={<NewException />} />
+              <Route path="/costs" element={<Costs me={me} />} />
               <Route path="/infrastructure" element={<Infrastructure me={me} />} />
               <Route path="/infrastructure/new" element={<NewInfrastructure />} />
               <Route path="/infrastructure/requests/:id" element={<InfrastructureRequest />} />

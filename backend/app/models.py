@@ -19,6 +19,7 @@ from app.security import models as security
 from app.teams import models as teams
 from app.templates import models as templates
 from app.upgrades import models as upgrades
+from app.usage import models as usage
 from app.users import models as users
 
 __all__ = [
@@ -37,5 +38,6 @@ __all__ = [
     "teams",
     "templates",
     "upgrades",
+    "usage",
     "users",
 ]

@@ -22,6 +22,7 @@ from app.security.router import router as security
 from app.teams.router import router as teams
 from app.templates.router import router as templates
 from app.upgrades.router import router as upgrades
+from app.usage.router import router as usage
 from app.users.router import router as users
 from app.workers.router import router as jobs
 
@@ -37,8 +38,8 @@ app.add_middleware(RequestContext)
 api = APIRouter(prefix="/api/v1")
 for router in (
     auth, users, teams, applications, templates, creations, upgrades, pipelines, webhooks,
-    environments, deployments, infrastructure, monitoring, reliability, security, secrets, audit,
-    jobs,
+    environments, deployments, infrastructure, monitoring, reliability, security, secrets, usage,
+    audit, jobs,
 ):  # fmt: skip
     api.include_router(router)
 app.include_router(api)
