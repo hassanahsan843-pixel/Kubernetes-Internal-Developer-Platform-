@@ -112,8 +112,8 @@ def outage(lane, slo, kind):
             return
 
         def unready():
-            pods = json.loads(kube("get", "pods", "-n", f"{lane.name}-production", "-l",
-                                   f"idp/release={guilty['id']}", "-o", "json"))["items"]  # fmt: skip
+            chosen = ("-n", f"{lane.name}-production", "-l", f"idp/release={guilty['id']}")
+            pods = json.loads(kube("get", "pods", *chosen, "-o", "json"))["items"]
             return pods and not any(c["ready"] for p in pods
                                     for c in p["status"]["containerStatuses"])  # fmt: skip
 
