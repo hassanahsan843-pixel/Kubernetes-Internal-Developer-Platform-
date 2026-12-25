@@ -33,7 +33,7 @@ The calculation by hand was corrected too: it assumed equal distances between me
 
 - **The one number over 2%** is memory in an hour with eleven releases. Its 22 pods lived for seconds or minutes and are measured every 10 to 17 seconds, so nobody can know their start and end better.
 - Only two hours were measured without a break of more than 150 seconds, because the computer and the cluster were restarted often. The others were left out of the comparison.
-- Three rules need a week of measurements. They are tested with made-up weeks, not live.
+- Four of the six rules need a week of measurements. They are tested with made-up weeks, not live.
 - The prices are examples. A local cluster has no bill.
 
 ## Run it again
