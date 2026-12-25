@@ -1,6 +1,6 @@
 """The threat model on the running cluster.
 
-Usage: python tests/e2e/security.py SERVICE_ID policies|network|secrets|locked
+Usage: python tests/e2e/security.py SERVICE_ID policies|exception|network|secrets|locked
 
   policies  pods that break a rule are refused where they would start
   network   a service reaches nothing that is not its own
@@ -17,6 +17,7 @@ import sys
 import time
 import uuid
 
+from control_plane import Person
 from releases import ROOT, Lane, Traffic, kube, note, results, run
 
 NAME = "ROTATION_TEST"
@@ -59,7 +60,6 @@ def policies(lane):
     changes = {
         "require-non-root": lambda s, c: s["securityContext"].pop("runAsNonRoot"),
         "deny-privileged": lambda s, c: s.update(hostNetwork=True),
-        "require-resources": lambda s, c: c["resources"].pop("limits"),
         "require-probes": lambda s, c: c.pop("readinessProbe"),
         "allowed-registries": lambda s, c: c.update(image="docker.io/library/nginx:latest"),
         # The platform's own portal: a real, signed image in an allowed place, but not from the
@@ -71,8 +71,14 @@ def policies(lane):
         change(bad["spec"], bad["spec"]["containers"][0])
         said = offer(bad)
         # Kubernetes' own rule for pods comes first and stops some of these already.
-        note(f"{policy} refuses", policy in said or "PodSecurity" in said,
+        # Both image rules check who signed, and either may answer first.
+        named = policy in said or (policy == "verify-signature" and "verify-scan" in said)
+        note(f"{policy} refuses", named or "PodSecurity" in said,
              " ".join(said.split())[-170:] or "ACCEPTED")  # fmt: skip
+    # The namespace gives such a pod its usual limits before the rule looks at it.
+    bad = copy.deepcopy(pod)
+    bad["spec"]["containers"][0]["resources"] = {}
+    note("no container runs without a limit", not offer(bad))
     base = {"metadata": pod["metadata"]}
     service = {"apiVersion": "v1", "kind": "Service", **base,
                "spec": {"type": "NodePort", "ports": [{"port": 80}]}}  # fmt: skip
@@ -81,6 +87,46 @@ def policies(lane):
              "spec": {"hostnames": ["shop.example.com"]}}  # fmt: skip
     note("restrict-public-routes refuses", "restrict-public-routes" in offer(route))
     note("the check used the running image", "@sha256:" in image, image[-20:])
+
+
+def exception(lane):
+    """An approved exception lets one rule go for one service in one place, until it ends."""
+    pod = copy.deepcopy(pods(lane)[0])
+    pod = {"apiVersion": "v1", "kind": "Pod", "spec": pod["spec"],
+           "metadata": {"name": "try-exception", "labels": {"app": lane.name},
+                        "namespace": pod["metadata"]["namespace"]}}  # fmt: skip
+    pod["spec"].pop("nodeName", None)
+    pod["spec"]["containers"][0].pop("readinessProbe")
+    note("without an exception it is refused", "require-probes" in offer(pod))
+    body = {"service_id": lane.service, "environment": lane.environment, "days": 1,
+            "policy": "require-probes", "reason": "Test of the exceptions"}  # fmt: skip
+    made = lane.expect(201, "POST", "/security/exceptions", body)
+    path = f"/security/exceptions/{made['id']}"
+    said = {"decision": "approved", "comment": "Test"}
+    note("nobody approves their own", lane.person.call("POST", f"{path}/decision", said)[0] == 403)
+    judge = Person("security")
+    status, reply = judge.call("POST", f"{path}/decision", said)
+    note("a security engineer approves it", status == 200, reply)
+
+    def wait(refused):
+        begin = time.monotonic()
+        while time.monotonic() - begin < 300:
+            if bool(offer(pod)) == refused:
+                return f"after {time.monotonic() - begin:.0f} s"
+            time.sleep(3)
+        return ""
+
+    try:
+        note("the cluster accepts it", took := wait(refused=False), took)
+        other = copy.deepcopy(pod)
+        other["spec"]["containers"][0]["image"] = "docker.io/library/nginx:latest"
+        note("the other rules still hold", "allowed-registries" in offer(other))
+        other = copy.deepcopy(pod)
+        other["metadata"]["namespace"] = f"{lane.name}-staging"
+        note("other places are not covered", "require-probes" in offer(other))
+    finally:
+        judge.call("POST", f"{path}/end")
+    note("after its end the rule is back", took := wait(refused=True), took)
 
 
 def network(lane):
@@ -199,7 +245,13 @@ def locked(lane):
 
 
 if __name__ == "__main__":
-    parts = {"policies": policies, "network": network, "secrets": secrets, "locked": locked}
+    parts = {
+        "policies": policies,
+        "exception": exception,
+        "network": network,
+        "secrets": secrets,
+        "locked": locked,
+    }
     if len(sys.argv) != 3 or sys.argv[2] not in parts:
         sys.exit(__doc__)
     dev = Lane(sys.argv[1], "dev", "canary")
