@@ -7,6 +7,7 @@ an administrator's session, because that one reaches the most code. Findings of 
 risk fail the test, unless ACCEPTED says why they do not matter. Reports are in .tmp/zap.
 """
 
+import base64
 import json
 import os
 import secrets
@@ -19,6 +20,7 @@ OUT = ROOT / ".tmp/zap"
 RISKS = ("info", "low", "medium", "high")
 ACCEPTED: dict[str, str] = {}
 SESSION, CSRF = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+KEY = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()
 SCANS = {
     "portal": ["zap-baseline.py", "-t", "http://portal:8080/", "-j", "-m", "1"],
     "api": ["zap-api-scan.py", "-t", "http://portal:8080/api/openapi.json", "-f", "openapi"],
@@ -26,7 +28,7 @@ SCANS = {
 
 
 def compose(*command, check=False, **options):
-    env = os.environ | {"ZAP_SESSION": SESSION, "ZAP_CSRF": CSRF}
+    env = os.environ | {"ZAP_SESSION": SESSION, "ZAP_CSRF": CSRF, "IDP_COOKIE_KEY": KEY}
     command = ["docker", "compose", "-f", "tests/security/compose.yaml", *command]
     return subprocess.run(command, cwd=ROOT, env=env, check=check, **options)
 
@@ -60,7 +62,10 @@ def main():
     OUT.chmod(0o777)  # ZAP runs as another user
     good = True
     try:
-        compose("up", "-d", "--build", "--wait", "postgres", "api", "portal", check=True)
+        started = compose("up", "-d", "--build", "--wait", "postgres", "api", "portal")
+        if started.returncode:
+            compose("logs", "--tail", "30", "api")
+            sys.exit("The copy did not start.")
         for name, command in SCANS.items():
             (OUT / f"{name}.json").unlink(missing_ok=True)
             extra = headers() if name == "api" else []

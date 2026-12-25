@@ -10,8 +10,11 @@ services:
     command:
       - sh
       - -c
-      - alembic upgrade head && python tests/zap_session.py && exec uvicorn app.main:app --host 0.0.0.0 --no-access-log
-    environment: {ZAP_SESSION: "${ZAP_SESSION:?}", ZAP_CSRF: "${ZAP_CSRF:?}"}
+      - alembic upgrade head && python -m tests.zap_session && exec uvicorn app.main:app --host 0.0.0.0 --no-access-log
+    environment:
+      ZAP_SESSION: ${ZAP_SESSION:?}
+      ZAP_CSRF: ${ZAP_CSRF:?}
+      IDP_COOKIE_KEY: ${IDP_COOKIE_KEY:?}
     healthcheck:
       test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/readyz')"]
       interval: 2s
