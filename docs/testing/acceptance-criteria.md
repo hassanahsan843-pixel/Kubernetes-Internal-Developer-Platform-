@@ -23,3 +23,17 @@ Every line was measured on the real cluster or runs in CI. "Again with" is the c
 | 17 | Recovery is written down and rehearsed | Restored on the running platform in 31 s, nothing missing. [Guide](../operations/recovery.md) | `scripts/database.py drill` |
 | 18 | Real measurements are in the documentation | This page and the [results of each generation](../engineering/) | |
 
+## The tests
+
+| Kind | What | Where |
+|---|---|---|
+| Unit and integration | 436 for the backend, against a real PostgreSQL. 46 for the portal, 23 for Terraform, and those of both templates | CI |
+| Contract | 279, with made-up input for every address of the API | CI |
+| Rules and charts | 43 cases for policies, 15 for alerts, 5 for measuring use, every kind of chart | CI |
+| Security | Attack as a signed-in person, scans of code, packages and history | CI, the attack every night |
+| Real cluster | Releases, failures, outages, secrets, infrastructure, use | `tests/e2e`, by hand |
+| Browser | The brief's twelve steps | `tests/browser`, by hand |
+| Load | 50 people at once, and 40 releases | `tests/performance`, by hand |
+
+The last three need the cluster, GitHub and a quiet computer, so CI cannot run them. CI requires at least 85% coverage of the backend and 95% for sign-in, releases and permissions.
+

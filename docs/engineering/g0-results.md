@@ -6,7 +6,7 @@ Run on 2026-12-22 on a development laptop (6 cores, 12 threads, 31 GB RAM, 15.2 
 
 | Spike | Result | Evidence |
 |---|---|---|
-| S1 Memory | **Partly answered** | Measured below. The `obs` and `sec` profiles have not been measured together. |
+| S1 Memory | **Pass** | Measured below, and in G12 with everything on: 9.6 GiB. |
 | S2 NetworkPolicy on kind | **Pass** | Traffic allowed, then blocked by default deny, then allowed by an explicit rule. Calico is not needed. |
 | S3 Canary with Argo CD self-heal | **Pass** | Weights moved 0 → 25 → 50 → 100%. 2,228 requests, 0 failures. Self-heal did not reset the weights. |
 | S4 Abort, then Git correction | **Pass** | The faulty version was aborted about 14 s after first receiving traffic. The Git correction restored `Synced/Healthy` in about 21 s, with 0 failures in 882 requests. |

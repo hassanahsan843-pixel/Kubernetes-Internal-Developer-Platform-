@@ -46,7 +46,8 @@ The computer's containers were shut down without warning between two runs. After
 
 ## Limits
 
-- The test itself had two mistakes, both corrected: it counted failures from before its own start (1301 instead of 980), and it expected failed visits in the second outage. The corrected version runs again with the final tests of G12.
+- The test itself had two mistakes, both corrected. The corrected version ran in G12: incidents after 77 and 103 s, and 985 of 1,008 failures counted.
+- The budget counts failures to within about 2% of those in the same hour, because Prometheus estimates the edges of each hour.
 - With fewer than five failures no alert starts, so one failed request at night wakes nobody.
 - An outage is noticed after about a minute. The gateway is read every few seconds, but one bad moment is not yet an outage.
 - Without visitors, only a service whose pods are all gone is noticed.

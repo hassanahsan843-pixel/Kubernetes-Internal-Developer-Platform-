@@ -51,3 +51,27 @@ Redis is on the brief's list, but the platform does not use it. It only offers i
 | Several releases at once filled the nodes' memory | More memory |
 | The alert for "no pod is ready" had no test | It has one, and every alert must name a guide |
 
+## The six showcases in one sitting
+
+DEMORESULT
+
+## Limits
+
+- Everything ran on one laptop, which also did other work. The numbers are true for it and say little about bigger installations.
+- N2 is met without any reserve.
+- After an outage of the cluster's API, Kubernetes' numbers came back only after about three minutes. A release then takes that much longer.
+- If monitoring is away for more than about two minutes, a canary still goes back. Its own test requests have ended by then.
+- When the registry is away, the platform treats the image as bad, although the image is not to blame. Someone has to give a reason to try it again.
+- Attack and load came from the same computer.
+- An assistant that explains incidents with a language model, optional in the plan, was not built. It needs a decision about costs and about sending logs elsewhere.
+
+## Run it again
+
+| Test | Command |
+|---|---|
+| The six showcases | `python tests/e2e/demonstration.py DEMO_ID SERVICE_ID OWNER/REPOSITORY` |
+| Failures | `python tests/e2e/chaos.py SERVICE_ID`, `python tests/e2e/chaos_mesh.py SERVICE_ID` |
+| Load | `python tests/performance/api.py` |
+| 40 releases | `python tests/performance/releases.py 40 SERVICE_ID SERVICE_ID` |
+| Restore | `python scripts/database.py drill` |
+| Twelve steps in the browser | `python tests/browser/scenario.py` |
