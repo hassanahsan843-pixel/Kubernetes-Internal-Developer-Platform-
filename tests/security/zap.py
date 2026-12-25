@@ -8,11 +8,13 @@ risk fail the test, unless ACCEPTED says why they do not matter. Reports are in 
 """
 
 import base64
+import contextlib
 import json
 import os
 import secrets
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -33,14 +35,38 @@ def compose(*command, check=False, **options):
     return subprocess.run(command, cwd=ROOT, env=env, check=check, **options)
 
 
-def headers():
+def settings(ids):
+    """The session for every request, and IDs that exist."""
     wanted = {"Cookie": f"idp_session={SESSION}", "x-csrf-token": CSRF}
     config = []
     for number, (name, value) in enumerate(wanted.items()):
         entry = {"description": name, "enabled": "true", "matchtype": "REQ_HEADER",
                  "matchstr": name, "regex": "false", "replacement": value}  # fmt: skip
         config += [f"-config replacer.full_list({number}).{k}={v}" for k, v in entry.items()]
+    for number, (name, value) in enumerate(ids.items()):
+        entry = {"fieldId": name, "value": value, "enabled": "true"}
+        config += [f"-config formhandler.fields.field({number}).{k}={v}" for k, v in entry.items()]
+    # Signing out would end the attack early, and everything after it would look safe.
+    away = {"regex": ".*/auth/logout.*", "description": "logout", "enabled": "true"}
+    config += [f"-config globalexcludeurl.url_list.url(0).{k}={v}" for k, v in away.items()]
     return ["-z", " ".join(config)]
+
+
+def reached(log):
+    """How far the attacks came. Those that stop at the sign-in say nothing."""
+    codes = Counter()
+    for line in log.splitlines():
+        with contextlib.suppress(ValueError, KeyError, TypeError):
+            entry = json.loads(line)
+            if entry["path"].startswith("/api/v1"):
+                codes[entry["status"]] += 1
+    total = sum(codes.values())
+    print(f"Answers to {total} requests: {dict(sorted(codes.items()))}")
+    through = sum(number for code, number in codes.items() if code in (200, 201, 202, 204, 409))
+    good = total > 1000 and codes[401] < 0.05 * total and through > 0.2 * total
+    print(f"{'ok  ' if good else 'FAIL'} {through / max(total, 1):.0%} got through all checks, "
+          f"{codes[401] / max(total, 1):.0%} ended at the sign-in")  # fmt: skip
+    return good
 
 
 def judge(name):
@@ -66,11 +92,13 @@ def main():
         if started.returncode:
             compose("logs", "--tail", "30", "api")
             sys.exit("The copy did not start.")
+        log = compose("logs", "--no-log-prefix", "api", capture_output=True, encoding="utf-8")
+        ids = json.loads(log.stdout.split("ZAP_IDS ", 1)[1].splitlines()[0])
         for name, command in SCANS.items():
             if name not in (sys.argv[1:] or SCANS):
                 continue
             (OUT / f"{name}.json").unlink(missing_ok=True)
-            extra = headers() if name == "api" else []
+            extra = settings(ids) if name == "api" else []
             # -I: warnings do not decide here, judge() does.
             with (OUT / f"{name}.log").open("w", encoding="utf-8") as log:
                 compose("run", "--rm", "--no-deps", "zap", *command, *extra,
@@ -84,6 +112,8 @@ def main():
         log = compose("logs", "--no-log-prefix", "api", capture_output=True, encoding="utf-8")
         failed = [line for line in log.stdout.splitlines() if '"status": 500' in line]
         good &= not failed
+        if "api" in (sys.argv[1:] or SCANS):
+            good &= reached(log.stdout)
         print(f"Internal errors: {len(failed)}", *sorted(set(failed))[:5], sep="\n  ")
     finally:
         compose("--profile", "attack", "down", "-v", "--remove-orphans")
