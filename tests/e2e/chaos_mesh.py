@@ -155,7 +155,8 @@ def registry(lane):
         try:
             for node in nodes:
                 run("docker", "exec", node, "sh", "-c",
-                    "cp /etc/hosts /root/hosts.keep; echo '127.0.0.1 ghcr.io' >> /etc/hosts")  # fmt: skip
+                    "cp /etc/hosts /root/hosts.keep; "
+                    "echo '127.0.0.1 ghcr.io' >> /etc/hosts")  # fmt: skip
                 # Running containers keep their files. Only a new pod needs the image again.
                 run("docker", "exec", node, "sh", "-c",
                     f"for i in $(ctr -n k8s.io images ls -q | grep {digest}); "
