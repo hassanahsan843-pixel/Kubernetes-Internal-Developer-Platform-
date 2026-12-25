@@ -31,3 +31,14 @@ data:
         reload
         loadbalance
     }
+    # Only Docker knows this name. After one failed question the block above would ask the
+    # public server from then on, and that one says it does not exist.
+    host.docker.internal:53 {
+        errors
+        forward . /etc/resolv.conf {
+           max_fails 0
+        }
+        cache 60 {
+           serve_stale 1h
+        }
+    }
