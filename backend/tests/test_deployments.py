@@ -791,6 +791,31 @@ def test_visitor_requests_are_judged(monkeypatch):
     assert judge(None, None) == ["fail", "pass"]
 
 
+@pytest.mark.parametrize("path", ["//169.254.169.254/latest", "/ok", "/a/../../b"])
+def test_a_check_cannot_be_steered_to_another_address(monkeypatch, path):
+    """Neither a path that looks like an address nor a redirect leads away from the gateway."""
+    assert chart.Check(path=path).path == path  # it is allowed, so it has to be harmless
+    asked, real = set(), httpx.Client
+
+    def answer(request):
+        asked.add(request.url.host)
+        return httpx.Response(302, headers={"location": "http://169.254.169.254/latest"})
+
+    monkeypatch.setattr(observe.httpx, "Client", lambda **_: real(
+        transport=httpx.MockTransport(answer), base_url="http://gateway.test"))  # fmt: skip
+    values = {"check": {"expect": "", "path": path}, "hostname": "a.test", "version": "v"}
+    observe.request(values, seconds=0.1)
+    assert asked == {"gateway.test"}
+
+
+@pytest.mark.parametrize(
+    "path", ["http://evil.test/", "evil.test", "/x?y=http://evil.test", "/x@evil.test", "/x\ny"]
+)
+def test_a_check_is_only_a_path(path):
+    with pytest.raises(ValueError, match="path"):
+        chart.Check(path=path)
+
+
 def test_the_gitops_repository_is_prepared_once(monkeypatch):
     files, rules = {"README.md": "Something else"}, []
 
