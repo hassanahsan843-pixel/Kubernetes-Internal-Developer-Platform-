@@ -83,7 +83,12 @@ def cases():
         """The rule must also look at the containers that run before the service."""
         spec["initContainers"] = [{"name": "first", "image": container["image"]}]
 
-    good = [named(pod, "web"), named(other, "worker")]
+    metrics = web["AnalysisTemplate"]["spec"]["metrics"]
+    job = next(m["provider"]["job"] for m in metrics if "job" in m["provider"])
+    once = {"apiVersion": "v1", "kind": "Pod", **copy.deepcopy(job["spec"]["template"])}
+    old = named(once, "other-check")
+    old["spec"]["containers"][0]["image"] = "docker.io/curlimages/curl:latest"
+    good = [named(pod, "web"), named(other, "worker"), named(once, "release-check")]
     refused = {
         "require-non-root": [
             bad("root", lambda s, c: s["securityContext"].pop("runAsNonRoot")),
@@ -111,6 +116,7 @@ def cases():
             bad("elsewhere", lambda s, c: c.update(image=SIGNED.replace("ghcr.io", "docker.io"))),
             bad("lookalike", lambda s, c: c.update(image=SIGNED.replace("pixel/", "pixels/"))),
             bad("tag", lambda s, c: c.update(image=f"{REGISTRY}/idp-demo:latest")),
+            old,
         ],
     }  # fmt: skip
     found = [(p, item, "pass") for p in refused for item in good]
