@@ -1,6 +1,7 @@
-"""Faults that need Chaos Mesh: crashes, slow networks, busy processors, no monitoring, no registry.
+"""Faults that need Chaos Mesh: crashes, slow networks, busy processors, no monitoring, no policies,
+no registry.
 
-Usage: python tests/e2e/chaos_mesh.py SERVICE_ID [crash delay busy monitoring registry]
+Usage: python tests/e2e/chaos_mesh.py SERVICE_ID [crash delay busy monitoring policies registry]
 
 Installs Chaos Mesh in the cluster "idp", breaks one thing after the other while the service has
 visitors, and removes everything again. The service must run in dev. It gets two pods for the test.
@@ -13,6 +14,7 @@ import time
 
 from chaos import until, visitors
 from releases import Lane, Traffic, kube, note, results, run
+from security import offer, pods
 
 HELM = "alpine/helm:4.3.3@sha256:7a67b35df96f2ebc295072d4748a82853224c8ea70eed5aaddc107482d0589ba"
 SPACE = "chaos-mesh"
@@ -144,6 +146,25 @@ def monitoring(lane):
     visitors(traffic)
 
 
+def policies(lane):
+    """Nobody can check new pods. Then none may start in a service's place, but others may."""
+    pod = pods(lane)[0]
+    chosen = {"app.kubernetes.io/component": "admission-controller"}
+    with Traffic(lane.host) as traffic:
+        with Fault("PodChaos", "kyverno", chosen, action="pod-failure", mode="all"):
+            time.sleep(5)
+            place = {"name": "try", "labels": {"app": lane.name}, "namespace": f"{lane.name}-dev"}
+            mine = {"apiVersion": "v1", "kind": "Pod", "spec": pod["spec"], "metadata": place}
+            mine["spec"].pop("nodeName", None)
+            note("no unchecked pod starts", "kyverno" in offer(mine), offer(mine)[-120:])
+            other = {"apiVersion": "v1", "kind": "Pod", "metadata": {
+                "name": "try", "namespace": "default"}, "spec": {"containers": [
+                    {"name": "a", "image": "busybox:1.37"}]}}  # fmt: skip
+            note("the rest of the cluster goes on", not offer(other), offer(other)[-120:])
+        note("afterwards pods start again", bool(until(90, lambda: not offer(mine))))
+    visitors(traffic)
+
+
 def registry(lane):
     """The registry cannot be reached, and the node of the new pod does not have the image."""
     nodes = ("idp-worker", "idp-worker2")
@@ -174,7 +195,7 @@ def registry(lane):
 
 
 def main():
-    parts = {f.__name__: f for f in (crash, delay, busy, monitoring, registry)}
+    parts = {f.__name__: f for f in (crash, delay, busy, monitoring, policies, registry)}
     if len(sys.argv) < 2 or set(sys.argv[2:]) - parts.keys():
         sys.exit(__doc__)
     if run(*KUBE, "config", "view", "-o", "jsonpath={.clusters[*].name}").strip() != "kind-idp":

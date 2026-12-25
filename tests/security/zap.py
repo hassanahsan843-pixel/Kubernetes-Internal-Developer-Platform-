@@ -11,6 +11,7 @@ import base64
 import contextlib
 import json
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -45,19 +46,31 @@ def settings(ids):
 
 
 def reached(log):
-    """How far the attacks came. Those that stop at the sign-in say nothing."""
-    codes = Counter()
+    """How far the attacks came. An operation that never answered properly was not tested."""
+    code = "from app.main import app; import json; print(json.dumps(app.openapi()['paths']))"
+    said = compose("exec", "-T", "api", "python", "-c", code, capture_output=True, text=True)
+    patterns = [(method.upper(), path, re.compile(re.sub(r"{[^}]+}", "[^/]+", path)))
+                for path, item in json.loads(said.stdout.splitlines()[-1]).items()
+                for method in item if path.startswith("/api/v1")]  # fmt: skip
+    codes, answered = Counter(), set()
     for line in log.splitlines():
         with contextlib.suppress(ValueError, KeyError, TypeError):
             entry = json.loads(line)
-            if entry["path"].startswith("/api/v1"):
-                codes[entry["status"]] += 1
-    total = sum(codes.values())
+            codes[entry["status"]] += 1
+            # 409: allowed and understood, but not possible now. 503: it has no cluster.
+            if entry["status"] in (200, 201, 202, 204, 303, 307, 409, 503):
+                answered |= {
+                    (method, path)
+                    for method, path, pattern in patterns
+                    if method == entry["method"] and pattern.fullmatch(entry["path"])
+                }
+    total, missed = sum(codes.values()), {(m, p) for m, p, _ in patterns} - answered
     print(f"Answers to {total} requests: {dict(sorted(codes.items()))}")
-    through = sum(number for code, number in codes.items() if code in (200, 201, 202, 204, 409))
-    good = total > 1000 and codes[401] < 0.05 * total and through > 0.2 * total
-    print(f"{'ok  ' if good else 'FAIL'} {through / max(total, 1):.0%} got through all checks, "
-          f"{codes[401] / max(total, 1):.0%} ended at the sign-in")  # fmt: skip
+    good = codes[401] < 0.05 * total and len(answered) >= 0.7 * len(patterns)
+    print(f"{'ok  ' if good else 'FAIL'} {len(answered)} of {len(patterns)} operations answered "
+          "an attacker who is signed in. Not these:")  # fmt: skip
+    for method, path in sorted(missed, key=lambda one: one[1]):
+        print(f"  {method} {path}")
     return good
 
 
