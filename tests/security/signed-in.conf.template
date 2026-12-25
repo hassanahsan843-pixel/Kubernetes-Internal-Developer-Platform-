@@ -1,0 +1,11 @@
+# Whoever comes through here is signed in. That is how the attack gets past the first check.
+server {
+  listen 8080;
+  location / {
+    proxy_pass http://portal:8080;
+    proxy_set_header Host portal:8080;
+    proxy_set_header Cookie "idp_session=${ZAP_SESSION}";
+    proxy_set_header X-CSRF-Token "${ZAP_CSRF}";
+  }
+  location = /api/v1/auth/logout { return 204; }  # the attack would end there
+}

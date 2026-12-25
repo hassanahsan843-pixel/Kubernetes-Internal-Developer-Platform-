@@ -25,7 +25,7 @@ SESSION, CSRF = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
 KEY = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()
 SCANS = {
     "portal": ["zap-baseline.py", "-t", "http://portal:8080/", "-j", "-m", "1"],
-    "api": ["zap-api-scan.py", "-t", "http://portal:8080/api/openapi.json", "-f", "openapi"],
+    "api": ["zap-api-scan.py", "-t", "http://signed-in:8080/api/openapi.json", "-f", "openapi"],
 }
 
 
@@ -36,19 +36,11 @@ def compose(*command, check=False, **options):
 
 
 def settings(ids):
-    """The session for every request, and IDs that exist."""
-    wanted = {"Cookie": f"idp_session={SESSION}", "x-csrf-token": CSRF}
+    """IDs that exist, so that attacks get past the first question."""
     config = []
-    for number, (name, value) in enumerate(wanted.items()):
-        entry = {"description": name, "enabled": "true", "matchtype": "REQ_HEADER",
-                 "matchstr": name, "regex": "false", "replacement": value}  # fmt: skip
-        config += [f"-config replacer.full_list({number}).{k}={v}" for k, v in entry.items()]
     for number, (name, value) in enumerate(ids.items()):
         entry = {"fieldId": name, "value": value, "enabled": "true"}
         config += [f"-config formhandler.fields.field({number}).{k}={v}" for k, v in entry.items()]
-    # Signing out would end the attack early, and everything after it would look safe.
-    away = {"regex": ".*/auth/logout.*", "description": "logout", "enabled": "true"}
-    config += [f"-config globalexcludeurl.url_list.url(0).{k}={v}" for k, v in away.items()]
     return ["-z", " ".join(config)]
 
 
@@ -88,7 +80,7 @@ def main():
     OUT.chmod(0o777)  # ZAP runs as another user
     good = True
     try:
-        started = compose("up", "-d", "--build", "--wait", "postgres", "api", "portal")
+        started = compose("up", "-d", "--build", "--wait", "postgres", "api", "portal", "signed-in")
         if started.returncode:
             compose("logs", "--tail", "30", "api")
             sys.exit("The copy did not start.")

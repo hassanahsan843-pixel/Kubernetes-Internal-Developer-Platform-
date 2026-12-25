@@ -24,6 +24,12 @@ services:
     image: idp-portal:test
     mem_limit: 64m
     depends_on: {api: {condition: service_healthy}}
+  signed-in:
+    image: nginx:1.31-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
+    mem_limit: 64m
+    environment: {ZAP_SESSION: "${ZAP_SESSION}", ZAP_CSRF: "${ZAP_CSRF}"}
+    volumes: ["./signed-in.conf.template:/etc/nginx/templates/default.conf.template:ro"]
+    depends_on: {portal: {condition: service_started}}
   zap:
     image: zaproxy/zap-stable:2.17.1@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c
     mem_limit: 2g
