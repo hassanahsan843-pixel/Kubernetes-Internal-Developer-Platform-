@@ -16,6 +16,12 @@ admissionController:
     resources: {requests: {cpu: 50m, memory: 160Mi}, limits: {memory: 448Mi}}
   serviceMonitor: {enabled: true, namespace: kyverno}
 reportsController:
+  # Kyverno only reports on what it may read.
+  rbac:
+    clusterRole:
+      extraResources:
+        - {apiGroups: [""], resources: [pods/ephemeralcontainers], verbs: [get, list, watch]}
+        - {apiGroups: [gateway.networking.k8s.io], resources: [httproutes], verbs: [get, list, watch]}
   resources: {requests: {cpu: 20m, memory: 96Mi}, limits: {memory: 256Mi}}
 # Nothing is changed, made or removed by policies here, so the programs for that stay off.
 backgroundController: {enabled: false}
