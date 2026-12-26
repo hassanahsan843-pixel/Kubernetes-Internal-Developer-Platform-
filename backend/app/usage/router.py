@@ -1,5 +1,6 @@
 import re
 import uuid
+from dataclasses import asdict
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated
@@ -21,6 +22,7 @@ from app.environments.cluster import Cluster, Unreachable
 from app.environments.models import Environment
 from app.monitoring.sources import PROMETHEUS
 from app.teams.models import Team
+from app.usage import forecast
 from app.usage.models import RateCard, Recommendation, Usage, UsageHour
 from app.users.models import User
 
@@ -52,6 +54,7 @@ class Use(BaseModel):
     service: str
     team: str
     environment: str
+    namespace: str
     cpu_used: float
     cpu_requested: float
     memory_used: float
@@ -60,6 +63,23 @@ class Use(BaseModel):
     received: float
     sent: float
     cost: float
+    unused: float  # part of the cost: reserved and never used
+    beyond: float  # part of the cost: used without having been reserved
+
+
+class TeamCost(BaseModel):
+    team: str
+    cost: float
+    unused: float
+
+
+class Outlook(BaseModel):
+    """The next 30 days, if they are like the last weeks."""
+
+    expected: float
+    low: float | None
+    high: float | None
+    days: int
 
 
 class Day(BaseModel):
@@ -75,7 +95,9 @@ class Resources(BaseModel):
     rates: RatesOut
     mixed_currencies: bool
     items: list[Use]
+    teams: list[TeamCost]
     by_day: list[Day]
+    forecast: Outlook | None  # needs a week that was measured well
 
 
 class Limit(BaseModel):
@@ -145,6 +167,51 @@ def _cost():
     )  # fmt: skip
 
 
+def _apart(more, less):
+    """What the difference between reserved and used costs, where it is positive."""
+    return cast(
+        func.greatest(getattr(Usage, f"cpu_{more}") - getattr(Usage, f"cpu_{less}"), 0)
+        * RateCard.cpu_core_hour
+        + func.greatest(getattr(Usage, f"memory_{more}") - getattr(Usage, f"memory_{less}"), 0)
+        * RateCard.memory_gib_hour,
+        Float,
+    )
+
+
+def _daily(session: Session, principal: Principal, since: datetime) -> list[tuple]:
+    """Day, cost, measured hours and stored hours, the oldest first."""
+    day = cast(func.timezone("UTC", Usage.hour), Date)
+    query = _priced(_places(
+        select(day, func.sum(_cost())).select_from(Usage)
+        .join(ServiceEnvironment, ServiceEnvironment.id == Usage.service_environment_id),
+        principal))  # fmt: skip
+    costs = dict(session.execute(query.where(Usage.hour >= since).group_by(day)).all())
+    day = cast(func.timezone("UTC", UsageHour.hour), Date)
+    seen = session.execute(
+        select(day, func.sum(UsageHour.measured), cast(func.count(), BigInteger))
+        .where(UsageHour.hour >= since).group_by(day).order_by(day)
+    ).all()  # fmt: skip
+    return [(at, costs.get(at, 0), total, count) for at, total, count in seen]
+
+
+def _mixed(session: Session, since: datetime, now: datetime) -> bool:
+    return session.scalar(
+        select(func.count(RateCard.currency.distinct())).where(
+            RateCard.valid_from >= select(func.max(RateCard.valid_from))
+            .where(RateCard.valid_from <= since).scalar_subquery(), RateCard.valid_from <= now)
+    ) > 1  # fmt: skip
+
+
+def _forecast(session: Session, principal: Principal, now: datetime) -> Outlook | None:
+    today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    since = today - timedelta(days=forecast.SEEN)
+    if _mixed(session, since, now):
+        return None
+    seen = forecast.month([(cost, measured / 24) for at, cost, measured, _
+                           in _daily(session, principal, since) if at < today.date()])  # fmt: skip
+    return Outlook(**asdict(seen)) if seen else None
+
+
 def _priced(query):
     """Every hour costs what the card of that hour says."""
     newest = (
@@ -164,42 +231,38 @@ def get_resources(session: DbSession, principal: Reader,
             ("cpu_used", "cpu_requested", "memory_used", "memory_requested", "storage",
              "received", "sent")]  # fmt: skip
     query = (
-        select(Service.id, Service.slug, Team.name, Environment.slug, *sums,
-               func.sum(_cost()).label("cost"))
+        select(Service.id, Service.slug, Team.name, Environment.slug,
+               ServiceEnvironment.namespace, *sums, func.sum(_cost()).label("cost"),
+               func.sum(_apart("requested", "used")).label("unused"),
+               func.sum(_apart("used", "requested")).label("beyond"))
         .select_from(Usage)
         .join(ServiceEnvironment, ServiceEnvironment.id == Usage.service_environment_id)
     )  # fmt: skip
     query = _priced(_places(query, principal).join(Team, Team.id == Application.owner_team_id))
     rows = session.execute(
         query.where(Usage.hour >= since)
-        .group_by(Service.id, Service.slug, Team.name, Environment.slug, Environment.rank)
+        .group_by(Service.id, Service.slug, Team.name, Environment.slug,
+                  ServiceEnvironment.namespace, Environment.rank)
         .order_by(func.sum(_cost()).desc(), Service.slug, Environment.rank)
     ).all()  # fmt: skip
+    names = [*(s.name for s in sums), "cost", "unused", "beyond"]
     items = [Use(service_id=str(row[0]), service=row[1], team=row[2], environment=row[3],
-                 **{name: row._mapping[name] for name in
-                    (*(s.name for s in sums), "cost")}) for row in rows]  # fmt: skip
-    day = cast(func.timezone("UTC", Usage.hour), Date)
-    query = _priced(_places(
-        select(day, func.sum(_cost())).select_from(Usage)
-        .join(ServiceEnvironment, ServiceEnvironment.id == Usage.service_environment_id),
-        principal))  # fmt: skip
-    costs = dict(session.execute(query.where(Usage.hour >= since).group_by(day)).all())
-    day = cast(func.timezone("UTC", UsageHour.hour), Date)
-    seen = session.execute(
-        select(day, func.sum(UsageHour.measured), cast(func.count(), BigInteger))
-        .where(UsageHour.hour >= since).group_by(day).order_by(day)
-    ).all()  # fmt: skip
-    currencies = session.scalar(
-        select(func.count(RateCard.currency.distinct())).where(
-            RateCard.valid_from >= select(func.max(RateCard.valid_from))
-            .where(RateCard.valid_from <= since).scalar_subquery(), RateCard.valid_from <= now)
-    )  # fmt: skip
+                 namespace=row[4], **{name: row._mapping[name] for name in names})
+             for row in rows]  # fmt: skip
+    seen = _daily(session, principal, since)
+    teams: dict[str, TeamCost] = {}
+    for item in items:
+        team = teams.setdefault(item.team, TeamCost(team=item.team, cost=0, unused=0))
+        team.cost += item.cost
+        team.unused += item.unused
     hours = days * 24
     return Resources(
-        days=days, hours=hours, measured=sum(row[1] for row in seen) / hours if seen else None,
-        rates=_card(session, now), mixed_currencies=currencies > 1, items=items,
-        by_day=[Day(day=at, cost=costs.get(at, 0), measured=total / count)
-                for at, total, count in seen],
+        days=days, hours=hours, measured=sum(row[2] for row in seen) / hours if seen else None,
+        rates=_card(session, now), items=items,
+        mixed_currencies=_mixed(session, since, now),
+        teams=sorted(teams.values(), key=lambda team: -team.cost),
+        by_day=[Day(day=at, cost=cost, measured=total / count) for at, cost, total, count in seen],
+        forecast=_forecast(session, principal, now),
     )  # fmt: skip
 
 

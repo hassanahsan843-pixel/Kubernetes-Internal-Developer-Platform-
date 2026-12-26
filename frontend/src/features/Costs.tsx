@@ -13,11 +13,13 @@ const PRICES = {
 type Rates = Record<keyof typeof PRICES, string> & { currency: string; valid_from: string; set_by: string | null };
 type Use = {
   service_id: string; service: string; team: string; environment: string; cpu_used: number; cpu_requested: number;
-  memory_used: number; memory_requested: number; storage: number; received: number; sent: number; cost: number;
+  memory_used: number; memory_requested: number; storage: number; received: number; sent: number; cost: number; unused: number; beyond: number;
 };
 type Resources = {
   days: number; hours: number; measured: number | null; rates: Rates; mixed_currencies: boolean; items: Use[];
   by_day: { day: string; cost: number; measured: number }[];
+  teams: { team: string; cost: number; unused: number }[];
+  forecast: { expected: number; low: number | null; high: number | null; days: number } | null;
 };
 type Quotas = { known: boolean; items: { service_id: string; service: string; environment: string; resource: string; used: number; limit: number }[] };
 type Advice = {
@@ -66,11 +68,20 @@ export function Costs({ me }: { me: Me }) {
 function Amounts({ data }: { data: Resources }) {
   const { currency } = data.rates;
   const total = data.items.reduce((sum, item) => sum + item.cost, 0);
+  const unused = data.items.reduce((sum, item) => sum + item.unused, 0);
+  const { forecast } = data;
   const highest = Math.max(...data.by_day.map((day) => day.cost));
   return (
     <div className="space-y-6">
       <p className="max-w-prose">
         <span className="text-xl font-semibold tabular-nums">{money(total, currency)}</span> as an estimate, not a bill. Each hour counts what was reserved or what was used, whichever is more.
+        {unused > 0 && total > 0 && ` ${money(unused, currency)} of it (${Math.round((unused / total) * 100)}%) was reserved and never used.`}
+      </p>
+      <p className="max-w-prose">
+        {forecast ? <>
+          If it goes on like the last week, the next 30 days cost about <span className="font-medium tabular-nums">{money(forecast.expected, currency)}</span>
+          {forecast.low !== null && forecast.high !== null && `, between ${money(forecast.low, currency)} and ${money(forecast.high, currency)} going by single weeks`}. Made from {forecast.days} well measured days.
+        </> : <span className="text-muted">What the next month costs can be said after seven days that were measured well and have one currency.</span>}
       </p>
       {data.measured !== null && data.measured < 0.95 && (
         <p role="status" className="border-warn text-warn max-w-prose border-l-4 py-1 pl-3">
@@ -78,7 +89,7 @@ function Amounts({ data }: { data: Resources }) {
         </p>
       )}
       {data.mixed_currencies && <p role="alert" className="text-bad">The currency changed during this time, so the sums mix two currencies. Choose a shorter time.</p>}
-      <Table head={["Service", "Processor, core-hours", "Memory, GiB-hours", "Storage, GiB-hours", "Received and sent, GiB", "Estimate"]}>
+      <Table head={["Service", "Processor, core-hours", "Memory, GiB-hours", "Storage, GiB-hours", "Received and sent, GiB", "Estimate", "Reserved, never used"]}>
         {data.items.map((item) => (
           <tr key={item.service_id + item.environment}>
             <td><Link className="link" to={`/services/${item.service_id}/environments/${item.environment}`}>{item.service}</Link><div className="text-muted text-sm">{item.environment}, {item.team}</div></td>
@@ -87,9 +98,25 @@ function Amounts({ data }: { data: Resources }) {
             <td className="tabular-nums">{number(item.storage)}</td>
             <td className="tabular-nums">{number(item.received)} / {number(item.sent)}</td>
             <td className="tabular-nums">{money(item.cost, currency)}</td>
+            <td className="tabular-nums">{money(item.unused, currency)}{item.beyond > 0 && <div className="text-muted text-sm">{money(item.beyond, currency)} used beyond</div>}</td>
           </tr>
         ))}
       </Table>
+      {data.teams.length > 1 && (
+        <div>
+          <h3 className="mb-2">By team</h3>
+          <Table head={["Team", "Estimate", "Share", "Reserved, never used"]}>
+            {data.teams.map((team) => (
+              <tr key={team.team}>
+                <td>{team.team}</td>
+                <td className="tabular-nums">{money(team.cost, currency)}</td>
+                <td className="tabular-nums">{total ? Math.round((team.cost / total) * 100) : 0}%</td>
+                <td className="tabular-nums">{money(team.unused, currency)}</td>
+              </tr>
+            ))}
+          </Table>
+        </div>
+      )}
       {data.by_day.length > 1 && (
         <div>
           <h3 className="mb-2">Day by day (UTC)</h3>

@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { Empty, Field, Loaded, Problem, Table, Title } from "../components/ui";
 import { ApiError, get } from "../lib/api";
 import { useSubmit } from "../lib/useSubmit";
+import { ApiUse, GoldenPath, RiskModel } from "./Adoption";
 import { Delivery } from "./Delivery";
 
 type State =
@@ -160,6 +161,9 @@ export function Deployments() {
         }}
       </Loaded>
       <Delivery />
+      <GoldenPath />
+      <RiskModel />
+      <ApiUse />
     </>
   );
 }

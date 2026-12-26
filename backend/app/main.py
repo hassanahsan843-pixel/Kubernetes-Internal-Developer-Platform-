@@ -26,6 +26,7 @@ from app.security.router import router as security
 from app.teams.router import router as teams
 from app.templates.router import router as templates
 from app.upgrades.router import router as upgrades
+from app.usage.path import router as path
 from app.usage.router import router as usage
 from app.users.router import router as users
 from app.workers.router import router as jobs
@@ -43,7 +44,7 @@ api = APIRouter(prefix="/api/v1")
 for router in (
     auth, users, teams, applications, templates, creations, upgrades, pipelines, webhooks,
     environments, deployments, infrastructure, monitoring, reliability, security, secrets, usage,
-    risk, audit, jobs,
+    path, risk, audit, jobs,
 ):  # fmt: skip
     api.include_router(router)
 app.include_router(api)

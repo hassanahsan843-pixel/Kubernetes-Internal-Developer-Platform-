@@ -1,4 +1,7 @@
+import io
+import json
 import re
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -10,7 +13,7 @@ import app
 from app.core.config import get_settings
 from app.creations.github import GitHub
 from app.deployments.models import Deployment, DeploymentEvent, ServiceEnvironment
-from app.risk import model, service
+from app.risk import model, quality, service
 from app.risk.models import Prediction
 from app.usage.models import Usage, UsageHour
 from tests.test_deployments import BAD, world  # noqa: F401
@@ -103,15 +106,6 @@ def test_an_estimate_uses_only_what_was_known_before(judged, db):
                {"i": seen["id"]})  # fmt: skip
     db.commit()
     service.compare()
-    print(
-        "DBG",
-        db.execute(
-            text("SELECT state, finished_at, now() FROM deployments WHERE id = :i"),
-            {"i": seen["id"]},
-        ).all(),
-        db.execute(text("SELECT deployment_id, actual_outcome FROM model_predictions")).all(),
-        seen["id"],
-    )
     assert newest(judged, db)[0].actual_outcome == "high"
 
 
@@ -177,3 +171,63 @@ def test_one_strange_release_does_not_hold_up_the_others(judged, db, monkeypatch
     service.estimate(compared())
     known = {str(i) for i in db.scalars(select(Prediction.deployment_id))}
     assert fine["id"] in known and strange["id"] not in known
+
+
+# --- Was it right? ---
+
+
+def test_the_measures_by_hand():
+    usual = {"edges": [1, 5], "share": [0.5, 0.3, 0.2]}
+    same = [1] * 5 + [2] * 3 + [9] * 2
+    assert quality.drift(usual, same) == pytest.approx(0)
+    assert quality.drift(usual, [9] * 10) > quality.CHANGED
+    # Two were 90% sure and one was right: 0.4 away. Two were 50% sure and one was right: exact.
+    seen = quality.calibration([(0.9, True), (0.9, False), (0.5, True), (0.5, False)])
+    assert seen == pytest.approx(0.2)
+    assert quality.calibration([]) is None
+    assert not quality.enough(Counter(low=290, medium=50, high=49))
+    assert quality.enough(Counter(low=200, medium=50, high=50))
+
+
+def test_estimates_are_judged_by_what_happened(judged, db, signed_in):
+    url = "/api/v1/analytics/risk-model"
+    good, bad = judged.release("dev", judged.build()), fail(judged)
+    trial = judged.release("dev", judged.build(), test=True)
+    service.estimate(compared())
+    assert judged.http.get(url).json()["outcomes"] == {}  # nobody knows yet
+    ids = [good["id"], bad["id"], trial["id"]]
+    db.execute(text("UPDATE deployments SET finished_at = now() - interval '2 days' "
+                    "WHERE id = ANY(CAST(:i AS uuid[]))"), {"i": ids})  # fmt: skip
+    db.execute(text("UPDATE deployments SET override_reason = 'it had to go out' WHERE id = :i"),
+               {"i": bad["id"]})  # fmt: skip
+    db.commit()
+    service.compare()
+    seen = judged.http.get(url).json()
+    assert seen["outcomes"] == {"low": 1, "high": 1} and not seen["enough"]
+    assert (seen["judged"], seen["right_without_model"], seen["high"]) == (2, 1, 1)
+    assert seen["overrides"] == {"releases": 1, "went_wrong": 1}
+    assert seen["drift"] == []  # two releases say nothing about a change
+    assert signed_in("developer").http.get(url).json()["outcomes"] == {}
+
+    out = io.StringIO()
+    db.rollback()
+    assert "releases, version" in quality.export(db, out)
+    lines = [json.loads(line) for line in out.getvalue().splitlines()]
+    assert [line["at"] for line in lines] == sorted(line["at"] for line in lines)
+    assert set(lines[0]) == {"at", "ended", "features", "outcome", "guess", "model"}
+    assert judged.slug not in out.getvalue() and judged.owner.email not in out.getvalue()
+
+
+def test_a_change_of_the_inputs_is_noticed(judged, db, monkeypatch):
+    monkeypatch.setattr(quality, "RECENT", 2)
+    judged.release("dev", judged.build())
+    judged.release("dev", judged.build())
+    service.estimate(compared())
+    seen = judged.http.get("/api/v1/analytics/risk-model").json()["drift"]
+    assert {one["input"] for one in seen} == set(model.held()[0]["features"])
+    assert any(one["changed"] for one in seen)
+
+
+def test_nothing_to_judge_when_it_is_off(world, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(get_settings(), "risk_estimates", False)
+    assert world.http.get("/api/v1/analytics/risk-model").json()["enabled"] is False
