@@ -20,8 +20,8 @@ ALLOWED = re.compile(
 )
 STRICT = re.compile(r"GPL|SSPL|proprietary", re.IGNORECASE)
 # psycopg is LGPL: free to use as long as it stays unchanged. jinja2-ansible-filters is GPL and
-# comes with Copier. That is fine while this repository is public. Before the images are ever given away
-# without their source, Copier has to run as a program of its own.
+# comes with Copier. That is fine while this repository is public. Before the images are ever given
+# away without their source, Copier has to run as a program of its own.
 AGREED = {"psycopg", "psycopg-binary", "psycopg-pool", "jinja2-ansible-filters"}
 READ = """
 import importlib.metadata as m, json
