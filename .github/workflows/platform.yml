@@ -56,6 +56,28 @@ jobs:
           docker run --rm -v "$PWD:/src:ro"
           ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
           fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress /src
+      - name: Unsafe settings in Terraform, Kubernetes and Docker files
+        if: always()
+        run: >-
+          docker run --rm -v "$PWD:/src:ro" -w /src
+          ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+          config --severity HIGH,CRITICAL --exit-code 1 --quiet --ignorefile .trivyignore.yaml .
+      - name: New dependencies with known holes
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with: {fail-on-severity: high, comment-summary-in-pr: never}
+
+  # The version before must keep working next to the new one, or a release interrupts people.
+  compatibility:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions: {contents: read}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false, fetch-depth: 0}
+      - run: sh scripts/check_compatibility.sh "$BEFORE"
+        env: {BEFORE: "${{ github.event.pull_request.base.sha || github.event.before }}"}
+      - run: python3 scripts/check_licenses.py idp-backend:test
 
   backend:
     runs-on: ubuntu-24.04
@@ -122,11 +144,23 @@ jobs:
         run: sh scripts/check_template.sh "$TEMPLATE"
         env: {TEMPLATE: "${{ matrix.template }}"}
 
+  # The one check that GitHub asks for before a merge. A job that was skipped or stopped is no pass.
+  all-checks:
+    if: always()
+    needs: [checks, security, compatibility, backend, contract, portal, templates, model]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - env: {RESULTS: "${{ join(needs.*.result, ' ') }}"}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS; do [ "$result" = success ] || exit 1; done
+
   # The platform's own images, for charts/idp-platform. Signed last, so an image that was
   # not scanned is never signed.
   publish:
     if: github.event_name == 'push'
-    needs: [checks, security, backend, contract, portal, templates, model]
+    needs: [all-checks]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions: {contents: read, packages: write, id-token: write}
@@ -160,8 +194,38 @@ jobs:
           labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with: {cosign-release: v3.1.7}
-      - name: Sign
-        env: {DIGEST: "${{ steps.publish.outputs.digest }}"}
+      - name: Sign the digest and its evidence
+        env: {DIGEST: "${{ steps.publish.outputs.digest }}", BEFORE: "${{ github.event.before }}"}
         run: |
-          cosign sign --yes "$IMAGE@$DIGEST"
-          echo "Published \`$IMAGE@$DIGEST\`" >> "$GITHUB_STEP_SUMMARY"
+          image="$IMAGE@$DIGEST"
+          scan() {
+            docker run --rm -v "$HOME/.docker/config.json:/root/.docker/config.json:ro" \
+              "$TRIVY" image --quiet --format "$1" "$3" > "$2"
+          }
+          scan cyclonedx sbom.json "$image"
+          scan cosign-vuln scan.json "$image"
+          jq -n '{
+            buildDefinition: {
+              buildType: "\(env.GITHUB_SERVER_URL)/\(env.GITHUB_REPOSITORY)/platform/v1",
+              externalParameters: {repository: env.GITHUB_REPOSITORY, ref: env.GITHUB_REF},
+              resolvedDependencies: [{
+                uri: "git+\(env.GITHUB_SERVER_URL)/\(env.GITHUB_REPOSITORY)",
+                digest: {gitCommit: env.GITHUB_SHA}
+              }]
+            },
+            runDetails: {
+              builder: {id: "https://github.com/actions/runner/github-hosted"},
+              metadata: {invocationId: "\(env.GITHUB_SERVER_URL)/\(env.GITHUB_REPOSITORY)/actions/runs/\(env.GITHUB_RUN_ID)/attempts/\(env.GITHUB_RUN_ATTEMPT)"}
+            }
+          }' > provenance.json
+          cosign attest --yes --type cyclonedx --predicate sbom.json "$image"
+          cosign attest --yes --type vuln --predicate scan.json "$image"
+          cosign attest --yes --type slsaprovenance1 --predicate provenance.json "$image"
+          cosign sign --yes "$image"
+          echo "Published \`$image\`" >> "$GITHUB_STEP_SUMMARY"
+          # Several commits can arrive at once, and only the last one has an image.
+          if scan cyclonedx before.json "$IMAGE:sha-$BEFORE"; then
+            python3 scripts/compare_contents.py before.json sbom.json >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "There is no image of the commit before to compare with." >> "$GITHUB_STEP_SUMMARY"
+          fi

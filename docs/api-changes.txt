@@ -1,0 +1,1 @@
+# Breaking changes of the API that were meant, one line as oasdiff prints it, with a reason above.

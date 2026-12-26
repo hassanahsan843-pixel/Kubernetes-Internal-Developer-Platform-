@@ -1,0 +1,15 @@
+# Who must be asked about a change. Only one person maintains this repository today, and GitHub
+# never lets people approve their own work. As soon as there is a second one, add them here and
+# run: python scripts/protect_repository.py --reviews 1
+*                          @hassanahsan843-pixel
+
+# A mistake here reaches the cluster, the signatures or people's access.
+/.github/                  @hassanahsan843-pixel
+/infrastructure/           @hassanahsan843-pixel
+/charts/                   @hassanahsan843-pixel
+/backend/app/auth/         @hassanahsan843-pixel
+/backend/app/security/     @hassanahsan843-pixel
+/backend/app/secrets/      @hassanahsan843-pixel
+/backend/app/core/permissions.py  @hassanahsan843-pixel
+/backend/migrations/       @hassanahsan843-pixel
+/scripts/                  @hassanahsan843-pixel
