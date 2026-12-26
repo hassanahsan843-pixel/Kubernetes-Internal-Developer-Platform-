@@ -80,6 +80,18 @@ def logout(
     return SignedOut(provider_logout_url=oidc.end_session_url())
 
 
+@router.post("/auth/logout-everywhere")
+def logout_everywhere(
+    session: DbSession,
+    response: Response,
+    principal: Annotated[Principal, Depends(Require(Permission.PROFILE_READ))],
+) -> SignedOut:
+    """For a lost computer: ends every session of this person, this one too."""
+    service.end_all_sessions(session, principal.user, principal.user)
+    response.delete_cookie(SESSION_COOKIE, path="/api")
+    return SignedOut(provider_logout_url=oidc.end_session_url())
+
+
 @router.get("/me")
 def me(principal: Annotated[Principal, Depends(Require(Permission.PROFILE_READ))]) -> Me:
     return Me(

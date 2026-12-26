@@ -96,6 +96,18 @@ test("an answer that is no answer is never shown as an empty list", async () => 
   expect(await screen.findByText(/could not be read/)).toBeTruthy();
 });
 
+test("an administrator can sign a person out everywhere and disable them", async () => {
+  replies["GET /me"] = { body: { ...DEVELOPER, permissions: { ...DEVELOPER.permissions, "access.manage": "any" } } };
+  replies["GET /users"] = { body: { items: [{ id: "u2", name: "Ann", email: "ann@idp.test", active: true, roles: ["developer"] }], next_cursor: null } };
+  replies["DELETE /users/u2/sessions"] = { body: {} };
+  replies["PUT /users/u2/active"] = { body: {} };
+  const user = open("/settings");
+  await user.click(await screen.findByRole("button", { name: "Sign out Ann everywhere" }));
+  await waitFor(() => expect(sent.some((r) => r.method === "DELETE")).toBe(true));
+  await user.click(screen.getByRole("button", { name: "Disable Ann" }));
+  await waitFor(() => expect(sent.find((r) => r.method === "PUT")?.body).toEqual({ active: false }));
+});
+
 test("resending after a lost connection reuses the key; corrected input gets a new one", async () => {
   const user = open("/applications/new");
   await user.type(await screen.findByLabelText("Name"), "Shop");

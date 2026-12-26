@@ -78,6 +78,17 @@ def find_session(session: Session, token: str) -> tuple[LoginSession, User] | No
     return (row[0], row[1]) if row else None
 
 
+def end_all_sessions(session: Session, user: User, actor: User) -> int:
+    """Everywhere and at once: the next request with any of them is refused."""
+    ended = session.execute(
+        update(LoginSession)
+        .where(LoginSession.user_id == user.id, LoginSession.revoked_at.is_(None))
+        .values(revoked_at=func.now())
+    ).rowcount
+    record(session, actor, "session.ended_everywhere", "user", user.id, after={"sessions": ended})
+    return ended
+
+
 def end_session(session: Session, login: LoginSession, user: User) -> None:
     session.execute(
         update(LoginSession).where(LoginSession.id == login.id).values(revoked_at=func.now())

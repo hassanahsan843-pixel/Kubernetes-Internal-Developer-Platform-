@@ -1,0 +1,69 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "image",
+    "hostname",
+    "publicUrl",
+    "database",
+    "secretName"
+  ],
+  "properties": {
+    "global": {
+      "type": "object"
+    },
+    "image": {
+      "type": "string",
+      "pattern": "@sha256:[0-9a-f]{64}$"
+    },
+    "hostname": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]+(\\.[a-z0-9-]+)+$"
+    },
+    "publicUrl": {
+      "type": "string",
+      "pattern": "^https://[a-z0-9.-]+$"
+    },
+    "gateway": {
+      "type": "object"
+    },
+    "replicas": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 5
+    },
+    "database": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "url",
+        "username",
+        "port"
+      ],
+      "properties": {
+        "url": {
+          "type": "string",
+          "pattern": "^jdbc:postgresql://"
+        },
+        "username": {
+          "type": "string"
+        },
+        "port": {
+          "type": "integer"
+        }
+      }
+    },
+    "secretName": {
+      "type": "string",
+      "minLength": 1
+    },
+    "resources": {
+      "type": "object",
+      "required": [
+        "requests",
+        "limits"
+      ]
+    }
+  }
+}

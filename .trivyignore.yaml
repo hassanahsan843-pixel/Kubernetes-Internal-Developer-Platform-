@@ -2,3 +2,6 @@ misconfigurations:
   - id: DS-0002
     paths: [infrastructure/terraform/Dockerfile]
     statement: It runs for one command on the operator's computer and needs access to Docker there.
+  - id: DS-0002
+    paths: [infrastructure/backup/Dockerfile]
+    statement: Older backups belong to root. compose.yaml takes every right away but changing to the user of the server for the check.

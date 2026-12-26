@@ -1,6 +1,8 @@
 from functools import lru_cache
+from typing import Self
+from urllib.parse import urlsplit
 
-from pydantic import SecretStr
+from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -58,6 +60,18 @@ class Settings(BaseSettings):
     metrics_port: int = 9100  # of the worker. Two on the same machine need different ones
     worker_heartbeat_seconds: float = 10
     worker_stalled_seconds: float = 30
+
+    @model_validator(mode="after")
+    def safe_outside_this_computer(self) -> Self:
+        """A platform with a real address must not start with settings for one computer."""
+        host = urlsplit(self.public_url).hostname or ""
+        if host in ("localhost", "127.0.0.1") or host.endswith((".localhost", ".test")):
+            return self
+        plain = [name for name in ("public_url", "oidc_issuer")
+                 if not getattr(self, name).startswith("https://")]  # fmt: skip
+        if plain or not self.cookie_secure:
+            raise ValueError(f"needs https: {', '.join(plain) or 'cookie_secure'}")
+        return self
 
     @property
     def github_available(self) -> bool:
