@@ -86,6 +86,7 @@ REQUESTS = {
                      ("GET", f"/services/{NOBODY}/environments/dev/config"),
                      ("GET", f"/services/{NOBODY}/environments/dev/resources"),
                      ("GET", "/monitoring?environment=qa"), ("GET", "/monitoring/missing"),
+                     ("GET", "/monitoring/alerts"),
                      ("GET", f"/services/{NOBODY}/environments/dev/metrics"),
                      ("GET", f"/services/{NOBODY}/environments/dev/traces"),
                      ("GET", f"/services/{NOBODY}/environments/dev/traces/{'a' * 32}"),

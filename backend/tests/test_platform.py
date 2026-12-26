@@ -1,18 +1,24 @@
 import asyncio
 import os
+import re
 import subprocess
 import sys
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 
 import httpx
 import psycopg
 import pytest
+from pydantic import SecretStr
 from sqlalchemy import func, select, text
 
+from app import notifications
 from app.applications.models import Application
 from app.audit.service import AuditLog, record, verify
+from app.core.config import get_settings
+from app.core.db import SPARE, get_engine
 from app.main import app
 from app.workers.jobs import activate_application, clean_expired, enqueue
 from tests.conftest import key, unique
@@ -181,8 +187,9 @@ def _until(check, seconds=40):
     raise AssertionError(f"not true within {seconds} s")
 
 
-def _worker():
-    return subprocess.Popen([sys.executable, "-m", "app.workers.main"])  # noqa: S603
+def _worker(port=9100):
+    environment = os.environ | {"IDP_METRICS_PORT": str(port)}
+    return subprocess.Popen([sys.executable, "-m", "app.workers.main"], env=environment)  # noqa: S603
 
 
 def test_killing_the_worker_mid_job_loses_nothing(register, db, superuser):
@@ -253,3 +260,78 @@ def test_old_sessions_are_removed_and_young_ones_stay(signed_in, db, superuser):
                           " WHERE user_id = %s", [days, person])  # fmt: skip
     clean_expired(0)
     assert old not in left() and young in left()
+
+
+def test_two_workers_share_the_work_and_do_nothing_twice(register, db, superuser):
+    workers = [_worker(9101), _worker(9102)]
+    alive = ("SELECT count(*) >= 2 FROM procrastinate_workers "
+             "WHERE last_heartbeat > now() - interval '3 seconds'")  # fmt: skip
+    try:
+        _until(lambda: superuser.execute(alive).fetchone()[0])
+        apps = [register().app["id"] for _ in range(20)]
+        _until(lambda: _all_active(db, apps))
+        assert superuser.execute(alive).fetchone()[0]
+    finally:
+        for process in workers:
+            process.terminate()
+        for process in workers:
+            process.wait(30)
+    entries = select(func.count()).where(
+        AuditLog.target_id.in_(apps), AuditLog.action == "application.activated"
+    )
+    assert db.scalar(entries) == len(apps)
+    assert verify(db)["valid"]
+
+
+def _all_active(db, apps):
+    db.rollback()
+    active = select(func.count()).where(Application.id.in_([uuid.UUID(a) for a in apps]),
+                                        Application.status == "active")  # fmt: skip
+    return db.scalar(active) == len(apps)
+
+
+def test_a_database_without_a_free_connection_is_reported_and_recovers(signed_in):
+    person = signed_in("developer").http
+    engine = get_engine()
+    most = get_settings().database_connections + SPARE
+    held = [engine.connect() for _ in range(most - engine.pool.checkedout())]
+    try:
+        reply = person.get("/api/v1/deployments")
+        assert (reply.status_code, reply.json()["code"]) == (503, "database_unavailable")
+    finally:
+        for connection in held:
+            connection.close()
+    assert person.get("/api/v1/deployments").status_code == 200
+
+
+def test_the_platform_counts_connections(signed_in):
+    text = signed_in("developer").http.get("/metrics").text
+    assert 'idp_database_connections{login="idp_app",state="active"}' in text
+    for name in ("idp_database_connections_limit", "idp_scans_overdue"):
+        assert re.search(rf"^{name} \d", text, re.MULTILINE), name
+
+
+def test_announcements(monkeypatch, db):
+    place = SimpleNamespace(slug="production", requires_approval=True)
+    dev = SimpleNamespace(slug="dev", requires_approval=False)
+    service = SimpleNamespace(slug="shop")
+
+    def told(state, environment, **more):
+        db.execute(text("DELETE FROM procrastinate_jobs WHERE task_name = 'notify.send'"))
+        item = SimpleNamespace(**{"state": state, "reason": None, "test": False, "id": 1} | more)
+        notifications.release(db, item, service, environment, "All checks passed")
+        find = text("SELECT args->>'text' FROM procrastinate_jobs WHERE task_name = 'notify.send'")
+        return db.scalar(find)
+
+    assert told("rolled_back", place) is None  # switched off
+    address = "https://chat.invalid/secret"
+    monkeypatch.setattr(get_settings(), "notify_url", SecretStr(address))
+    assert told("succeeded", dev) is None and told("progressing", place) is None
+    assert told("rolled_back", dev, test=True) is None
+    assert "shop in production is released: All checks passed" in told("succeeded", place)
+    assert "went back" in told("rolled_back", dev, reason="error rate")
+    db.rollback()
+    sent = []
+    room = lambda request: sent.append(request) or httpx.Response(200)  # noqa: E731
+    notifications.send("Hello", httpx.MockTransport(room))
+    assert (str(sent[0].url), sent[0].content) == (address, b'{"text":"Hello"}')

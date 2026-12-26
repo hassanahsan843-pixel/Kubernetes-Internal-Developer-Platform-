@@ -15,6 +15,14 @@ Services do not need the platform to run. If only the portal is down, visitors n
 | Monitoring is down | Repair it before releasing. Without numbers no release goes forward |
 | The portal says that something is not measured (`NotMeasured`) | It may still work. Open *Status, Targets* in Prometheus and read the error. If it is a name that is not found, restart CoreDNS |
 
+**The portal shows a warning about the platform itself:**
+
+| Warning | What to do |
+|---|---|
+| Hardly any free connection | `SELECT usename, state, count(*) FROM pg_stat_activity GROUP BY 1, 2` shows who holds them. Restart that part |
+| Background work is waiting | `docker compose ps worker` and its log. If it runs, look at *Failed jobs* in the portal |
+| Images are not scanned | The scanner cannot fetch its list of vulnerabilities. The worker's log says why |
+
 ## Restore the databases
 
 The service `backup` saves all databases every day and keeps 14 copies.

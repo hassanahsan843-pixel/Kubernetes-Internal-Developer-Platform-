@@ -10,6 +10,7 @@ import json
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
+from prometheus_client import Counter
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
@@ -22,6 +23,7 @@ from app.workers.jobs import enqueue_once, sync_pipelines
 
 router = APIRouter(prefix="/webhooks", tags=["webhooks"])
 LARGEST = 1024 * 1024
+DELIVERIES = Counter("idp_webhook_deliveries", "Notifications from GitHub", ["result"])
 
 
 async def signed_body(request: Request) -> bytes:
@@ -34,6 +36,7 @@ async def signed_body(request: Request) -> bytes:
     given = request.headers.get("x-hub-signature-256", "")
     right = "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
     if not secret or not hmac.compare_digest(given.encode(), right.encode()):
+        DELIVERIES.labels("refused").inc()
         raise Problem(401, "bad_signature", "The signature is missing or wrong.")
     return body
 
@@ -60,4 +63,5 @@ def github_webhook(
             if service:
                 enqueue_once(session, sync_pipelines, f"sync:{service}", service_id=str(service))
     session.commit()
+    DELIVERIES.labels("accepted" if new else "duplicate").inc()
     return {"status": "accepted" if new else "duplicate"}

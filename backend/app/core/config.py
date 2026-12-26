@@ -8,6 +8,9 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="IDP_")
 
     database_url: SecretStr  # postgresql://... for the restricted runtime role
+    # What one process may open at once. charts/idp-platform and tests/unit/test_connections.py add
+    # up all processes and refuse a sum that the database does not allow.
+    database_connections: int = 10
     public_url: str = "http://localhost:28173"  # the portal, which also forwards /api
     oidc_issuer: str = "http://localhost:28180/realms/idp"  # as browsers see it
     oidc_internal_url: str = "http://keycloak:8080/realms/idp"  # as this service reaches it
@@ -49,6 +52,10 @@ class Settings(BaseSettings):
     template_source: str = (
         "https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-.git"
     )
+    # Releases and incidents are announced here, as {"text": ...}. Slack, Mattermost and others
+    # understand that. It names services and reasons, so choose who reads there. Empty means off.
+    notify_url: SecretStr = SecretStr("")
+    metrics_port: int = 9100  # of the worker. Two on the same machine need different ones
     worker_heartbeat_seconds: float = 10
     worker_stalled_seconds: float = 30
 

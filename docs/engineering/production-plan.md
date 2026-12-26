@@ -8,8 +8,8 @@ The local platform keeps working through all of this. It is the place where ever
 
 | Stage | Content | State |
 |---|---|---|
-| P1 | Repository: protected branches, owners, compatibility, licenses, evidence for our own images | Built |
-| P2 | Backend: database connections, several workers, releases during outages, notifications | Next |
+| P1 | Repository: protected branches, owners, compatibility, licenses, evidence for our own images | Done |
+| P2 | Backend: database connections, several workers, releases during outages, notifications | Built, live test open |
 | P3 | Recovery: encrypted copies elsewhere, Vault without unlocking by hand, sign-in for production | Planned |
 | P4 | Google Cloud: network, cluster, database, keys, backups, sign-in without stored keys | Planned |
 | P5 | Numbers: costs, delivery, model evaluation on real releases | Planned |
@@ -68,3 +68,19 @@ The local platform keeps working through all of this. It is the place where ever
 1. A Google Cloud project with a billing account and a limit.
 2. A domain name, for certificates that browsers accept.
 3. A place away from this computer for backups and the keys that open them.
+
+## How a release behaves during an outage (P2)
+
+| Situation | Before | Now |
+|---|---|---|
+| Errors or slowness above the limit | Goes back | Goes back |
+| Monitoring is away | Went back after about 2 minutes | Stays where it is for up to an hour. That time counts against no deadline |
+| Monitoring is back, but nobody visits | Went back for lack of data | The platform sends requests itself, a share reaches the new version. Only for canary |
+| Monitoring works, but knows nothing about this version | Goes back after 5 minutes | The same. That is the version's fault |
+| Registry is away before the release | Waits | Waits |
+| Registry goes away while pods start | Went back, **image marked as bad** | Goes back, image not marked. The next try needs no reason |
+| Signature wrong, vulnerability with a fix | Refused | Refused |
+
+With blue-green the controller has its own deadline, so there a long outage still ends in going back.
+
+**PgBouncer** was advised and is not used. The sum of all processes fits into 150 connections with room for a second worker, a test adds them up, and the queue needs `LISTEN`, which does not work through PgBouncer's transaction mode.
