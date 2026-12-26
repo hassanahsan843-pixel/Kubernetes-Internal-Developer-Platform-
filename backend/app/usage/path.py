@@ -27,7 +27,7 @@ DAYS = 7
 CALLS = "sum by (method, route) (increase(idp_http_request_duration_seconds_count{%s}[7d]))"
 
 
-class TemplateUse(BaseModel):
+class TemplateAdoption(BaseModel):
     template: str
     services: int
     newest: int  # how many of them have its newest version
@@ -45,7 +45,7 @@ class Path(BaseModel):
     first_release_median: float | None  # seconds, of those that were released
     first_release_p90: float | None
     first_production_median: float | None
-    templates: list[TemplateUse]  # all services, whenever they were made
+    templates: list[TemplateAdoption]  # all services, whenever they were made
     without_template: int
 
 
@@ -104,7 +104,7 @@ def get_path(session: DbSession, principal: Reader,
         first_release_p90=percentile(first, 0.9),
         first_production_median=median(live) if live else None,
         templates=[
-            TemplateUse(
+            TemplateAdoption(
                 template=template.name, services=sum(v.template_id == template.id for v in current),
                 newest=sum(v is newest.get(template.id) for v in current))
             for template in session.scalars(select(Template).order_by(Template.name))],

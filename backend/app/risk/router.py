@@ -29,7 +29,7 @@ class Risk(BaseModel):
     shadow: bool = True  # shown for comparison. No decision uses it
 
 
-class Drift(BaseModel):
+class InputDrift(BaseModel):
     input: str
     index: float
     changed: bool
@@ -56,7 +56,7 @@ class Quality(BaseModel):
     high: int = 0  # turned out badly
     high_found: int = 0  # and were called so
     calibration_error: float | None = None
-    drift: list[Drift] = []  # inputs with enough recent values
+    drift: list[InputDrift] = []  # inputs with enough recent values
     overrides: Overrides = Overrides(releases=0, went_wrong=0)
 
 
@@ -86,7 +86,7 @@ def get_quality(session: DbSession, principal: Reader) -> Quality:
         values = [row[name] for row in recent if row.get(name) is not None]
         if len(values) >= quality.RECENT:
             index = quality.drift(held["usual"][name], values)
-            changes.append(Drift(input=name, index=index, changed=index > quality.CHANGED))
+            changes.append(InputDrift(input=name, index=index, changed=index > quality.CHANGED))
     against = [d for _, d in rows if d.override_reason]
     real = Counter(actual for actual, _, _ in judged)
     return Quality(
