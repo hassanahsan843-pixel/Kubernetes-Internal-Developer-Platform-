@@ -31,6 +31,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 COMPOSE = ["docker", "compose"]
+VOLUME = "idp-control_backups"  # the whole name. Searching for it also finds "backups-away"
 SPARE = "idp-restore-drill"
 USERS = ["api", "worker", "terraform", "keycloak", "portal"]
 # A role that is in use cannot be dropped. It exists already, so nothing is missing.
@@ -75,8 +76,7 @@ def counts(*server):
 
 def load(file, *server):
     """Play a backup into a server. Returns what went wrong."""
-    volume = run("docker", "volume", "ls", "-q", "--filter", "name=idp-control_backups").stdout
-    command = ["docker", "run", "--rm", "--network", "none", "-v", f"{volume.strip()}:/b:ro",
+    command = ["docker", "run", "--rm", "--network", "none", "-v", f"{VOLUME}:/b:ro",
                "--entrypoint", "gunzip", image(), "-c", f"/b/{file}"]  # fmt: skip
     reader = subprocess.Popen(command, stdout=subprocess.PIPE)
     done = subprocess.run([*server, "psql", "-q", "-U", "postgres", "-d", "template1"],
@@ -222,6 +222,9 @@ def restore(file):
     begin = time.monotonic()
     print("Saving what is there now.")
     backup()
+    # Before anything stops: can the chosen file be read to its end, the way load() reads it?
+    run("docker", "run", "--rm", "--network", "none", "-v", f"{VOLUME}:/b:ro", "--entrypoint",
+        "gunzip", image(), "-t", f"/b/{file}")  # fmt: skip
     run(*COMPOSE, "stop", *USERS)
     wrong = load(file, *COMPOSE, "exec", "-T", "postgres")
     if wrong:
