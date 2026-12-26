@@ -1,0 +1,11 @@
+# The same version as in compose.yaml. tests/unit/test_repository.py compares them.
+image: quay.io/keycloak/keycloak:26.8.3@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222
+hostname: ""        # where people sign in, for example login.example.com
+publicUrl: ""       # the portal, for example https://idp.example.com
+gateway: {name: idp, namespace: envoy-gateway-system}
+replicas: 2
+database: {url: "", username: keycloak, port: 5432}  # url: jdbc:postgresql://host:5432/keycloak
+# Must exist: KC_DB_PASSWORD, KC_BOOTSTRAP_ADMIN_USERNAME, KC_BOOTSTRAP_ADMIN_PASSWORD and
+# IDP_OIDC_CLIENT_SECRET. Delete the bootstrap administrator after making a real one.
+secretName: idp-keycloak
+resources: {requests: {cpu: 250m, memory: 768Mi}, limits: {memory: 1280Mi}}

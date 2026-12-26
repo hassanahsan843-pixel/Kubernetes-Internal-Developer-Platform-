@@ -1,0 +1,18 @@
+# Certificates that every browser accepts. The proof is an entry in the domain, so no port has to be
+# open for it, and one certificate can cover all services.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata: {name: letsencrypt}
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    email: ""
+    privateKeySecretRef: {name: letsencrypt-account}
+    solvers: [{dns01: {cloudDNS: {project: "", hostedZoneName: idp}}}]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: to-https, namespace: envoy-gateway-system}
+spec:
+  parentRefs: [{name: idp, sectionName: http}]
+  rules: [{filters: [{type: RequestRedirect, requestRedirect: {scheme: https, statusCode: 301}}]}]

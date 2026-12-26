@@ -5,6 +5,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from app.core.config import get_settings
+
 Strategy = Literal["canary", "bluegreen", "rolling", "recreate"]
 GATED = ("canary", "bluegreen")  # judged by Argo Rollouts while they happen
 CPU_REQUEST_M = 50
@@ -118,14 +120,15 @@ def problem(settings: ServiceSettings, environment: str, *, worker: bool, tier: 
 
 
 def hostname(service: str, environment: str) -> str:
-    return f"{service}.{environment}.idp.localhost"
+    return f"{service}.{environment}.{get_settings().services_domain}"
 
 
 def chart_values(settings: ServiceSettings, *, service: str, environment: str, worker: bool,
                  image: str, commit: str, release: str,
                  secrets: dict[str, int], previous_secrets: dict[str, int]) -> dict:  # fmt: skip
     scale = settings.autoscaling
-    return {
+    pull = get_settings().pull_secret_name
+    return ({"pullSecret": pull} if pull else {}) | {
         "image": image, "version": commit, "release": release,
         "workload": "worker" if worker else "web",
         "strategy": settings.strategy, "replicas": settings.replicas,

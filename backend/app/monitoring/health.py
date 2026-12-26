@@ -1,10 +1,14 @@
 """Numbers about the platform itself that only its database knows."""
 
+from datetime import timedelta
+
 from prometheus_client.core import GaugeMetricFamily as Gauge
-from sqlalchemy import text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.pipelines.models import Artifact
+from app.security.service import running
 
 
 class Numbers:
@@ -49,3 +53,26 @@ def _measure(session: Session):
     for state, number in session.execute(states):
         releases.add_metric([state], number)
     yield releases
+    yield from _connections(session)
+    late = select(func.count()).where(
+        Artifact.id.in_(select(running().subquery().c.artifact_id)), Artifact.status == "verified",
+        Artifact.scanned_at < func.now() - timedelta(days=3),
+    )  # fmt: skip
+    yield Gauge("idp_scans_overdue", "Images in use without a scan for three days",
+                value=session.scalar(late))  # fmt: skip
+
+
+def _connections(session: Session):
+    """Of every login. The state of foreign ones is hidden, their number is not."""
+    seen = Gauge("idp_database_connections", "Open connections to the database",
+                 labels=["login", "state"])  # fmt: skip
+    rows = text("SELECT coalesce(usename, '?'), coalesce(state, 'hidden'), count(*) "
+                "FROM pg_stat_activity WHERE backend_type = 'client backend' "
+                "GROUP BY 1, 2")  # fmt: skip
+    for login, state, number in session.execute(rows):
+        seen.add_metric([login, state], number)
+    yield seen
+    most = text("SELECT current_setting('max_connections')::int "
+                "- current_setting('superuser_reserved_connections')::int")  # fmt: skip
+    yield Gauge("idp_database_connections_limit", "Connections that the database allows",
+                value=session.scalar(most))  # fmt: skip

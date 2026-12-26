@@ -1,0 +1,55 @@
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources: [public.yaml]
+patches:
+  # Made for one computer: its name server, its open Grafana and the ways in from beside the cluster.
+  - target: {kind: ConfigMap, name: coredns}
+    patch: "$patch: delete\napiVersion: v1\nkind: ConfigMap\nmetadata: {name: coredns}"
+  - target: {kind: HTTPRoute, name: telemetry}
+    patch: "$patch: delete\napiVersion: gateway.networking.k8s.io/v1\nkind: HTTPRoute\nmetadata: {name: telemetry}"
+  - target: {kind: HTTPRoute, name: grafana}
+    patch: "$patch: delete\napiVersion: gateway.networking.k8s.io/v1\nkind: HTTPRoute\nmetadata: {name: grafana}"
+  - target: {kind: ScrapeConfig, name: platform}
+    patch: "$patch: delete\napiVersion: monitoring.coreos.com/v1alpha1\nkind: ScrapeConfig\nmetadata: {name: platform}"
+  # The gateway gets a load balancer with the address that the names point to.
+  - target: {kind: EnvoyProxy, name: nodeport}
+    patch: |
+      - op: replace
+        path: /spec/provider/kubernetes/envoyService
+        value: {type: LoadBalancer, externalTrafficPolicy: Local, loadBalancerIP: ""}
+  # Without encryption there is only the way to the encrypted address. The passage for others is shut.
+  - target: {kind: Gateway, name: idp}
+    patch: |
+      - op: replace
+        path: /spec/listeners/0/allowedRoutes
+        value: {namespaces: {from: Same}}
+  - target: {kind: Certificate, name: gateway}
+    patch: |
+      - {op: replace, path: /spec/issuerRef/name, value: letsencrypt}
+replacements:
+  - source: {kind: ConfigMap, name: installation, fieldPath: data.address}
+    targets:
+      - select: {kind: EnvoyProxy, name: nodeport}
+        fieldPaths:
+          - spec.provider.kubernetes.envoyService.loadBalancerIP
+        options: {create: true}
+  - source: {kind: ConfigMap, name: installation, fieldPath: data.project}
+    targets:
+      - select: {kind: ClusterIssuer, name: letsencrypt}
+        fieldPaths:
+          - spec.acme.solvers.0.dns01.cloudDNS.project
+        options: {create: true}
+  - source: {kind: ConfigMap, name: installation, fieldPath: data.administrator}
+    targets:
+      - select: {kind: ClusterIssuer, name: letsencrypt}
+        fieldPaths:
+          - spec.acme.email
+        options: {create: true}
+  - source: {kind: ConfigMap, name: installation, fieldPath: data.wildcard}
+    targets: [{select: {kind: Certificate, name: gateway}, fieldPaths: [spec.dnsNames.0]}]
+  - source: {kind: ConfigMap, name: installation, fieldPath: data.wildcardDev}
+    targets: [{select: {kind: Certificate, name: gateway}, fieldPaths: [spec.dnsNames.1]}]
+  - source: {kind: ConfigMap, name: installation, fieldPath: data.wildcardStaging}
+    targets: [{select: {kind: Certificate, name: gateway}, fieldPaths: [spec.dnsNames.2]}]
+  - source: {kind: ConfigMap, name: installation, fieldPath: data.wildcardProduction}
+    targets: [{select: {kind: Certificate, name: gateway}, fieldPaths: [spec.dnsNames.3]}]

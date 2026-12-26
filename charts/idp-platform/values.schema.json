@@ -107,6 +107,30 @@
               ]
             }
           }
+        },
+        "autoscaling": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "enabled",
+            "max",
+            "cpu_percent"
+          ],
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "max": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20
+            },
+            "cpu_percent": {
+              "type": "integer",
+              "minimum": 20,
+              "maximum": 90
+            }
+          }
         }
       }
     },
@@ -183,6 +207,27 @@
           }
         }
       }
+    },
+    "database": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "maxConnections",
+        "others"
+      ],
+      "properties": {
+        "maxConnections": {
+          "type": "integer",
+          "minimum": 20
+        },
+        "others": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "pullSecret": {
+      "type": "string"
     }
   }
 }

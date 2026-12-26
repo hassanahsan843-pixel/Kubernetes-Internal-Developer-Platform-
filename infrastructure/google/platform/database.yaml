@@ -1,0 +1,29 @@
+# After every change, before the platform. See roles.sql.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: database-roles
+  namespace: idp-platform
+  annotations: {argocd.argoproj.io/sync-wave: "2", argocd.argoproj.io/sync-options: "Force=true,Replace=true"}
+spec:
+  backoffLimit: 6
+  activeDeadlineSeconds: 900
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 70, seccompProfile: {type: RuntimeDefault}}
+      volumes: [{name: roles, configMap: {name: database-roles}}]
+      containers:
+        - name: psql
+          image: postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+          command: [psql, -f, /roles/roles.sql]
+          env:
+            - {name: PGHOST, value: database.idp.internal}
+            - {name: PGUSER, value: postgres}
+            - {name: PGDATABASE, value: postgres}
+            - {name: PGSSLMODE, value: require}
+            - {name: PGPASSWORD, valueFrom: {secretKeyRef: {name: database-administrator, key: password}}}
+          resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {memory: 64Mi}}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          volumeMounts: [{name: roles, mountPath: /roles, readOnly: true}]

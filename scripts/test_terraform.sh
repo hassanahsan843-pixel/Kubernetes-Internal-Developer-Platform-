@@ -14,7 +14,7 @@ MSYS_NO_PATHCONV=1 docker run --rm --dns 1.1.1.1 -v "$(pwd -W 2> /dev/null || pw
   done
   printf "%s\n" modules/*/ live/*/ | xargs -P 3 -I {} sh -euc "
     log=/tmp/\$(echo {} | tr / -)
-    { terraform -chdir={} validate -no-color
+    { terraform -chdir={} validate -no-color &&
       if [ -d {}tests ]; then terraform -chdir={} test -no-color; fi
     } > \$log 2>&1 && code=0 || code=1
     echo \"== {}\"; cat \$log; exit \$code"

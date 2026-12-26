@@ -1,0 +1,54 @@
+# The platform itself. On one computer it runs beside the cluster, here inside it. The first part only
+# becomes healthy once Vault is set up, and the other two wait for it.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: google, namespace: argocd, annotations: {argocd.argoproj.io/sync-wave: "2"}}
+spec:
+  project: default
+  destination: {server: "https://kubernetes.default.svc", namespace: idp-platform}
+  source: {repoURL: "https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-.git", targetRevision: main, path: ""}
+  syncPolicy:
+    automated: {selfHeal: true, prune: true}
+    retry: {limit: -1, backoff: {duration: 10s, factor: 2, maxDuration: 1m}}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: login, namespace: argocd, annotations: {argocd.argoproj.io/sync-wave: "3"}}
+spec:
+  project: default
+  destination: {server: "https://kubernetes.default.svc", namespace: idp-platform}
+  source:
+    repoURL: "https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-.git"
+    targetRevision: main
+    path: charts/idp-keycloak
+    helm: {releaseName: login, valuesObject: {secretName: idp-keycloak, database: {url: "jdbc:postgresql://database.idp.internal:5432/keycloak?sslmode=require"}}}
+  syncPolicy:
+    automated: {selfHeal: true, prune: true}
+    retry: {limit: -1, backoff: {duration: 10s, factor: 2, maxDuration: 1m}}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: idp, namespace: argocd, annotations: {argocd.argoproj.io/sync-wave: "4"}}
+spec:
+  project: default
+  destination: {server: "https://kubernetes.default.svc", namespace: idp-platform}
+  source:
+    repoURL: "https://github.com/hassanahsan843-pixel/Kubernetes-Internal-Developer-Platform-.git"
+    targetRevision: main
+    path: charts/idp-platform
+    helm:
+      releaseName: idp
+      valuesObject:
+        pullSecret: registry
+        api: {autoscaling: {enabled: true, max: 4, cpu_percent: 70}}
+        egressPorts: [443, 5432, 8080, 4319]
+        settings:
+          IDP_OIDC_INTERNAL_URL: http://login.idp-platform.svc/realms/idp
+          IDP_CLUSTER_URL: https://kubernetes.default.svc
+          IDP_CLUSTER_NAME: kubernetes.default.svc
+          IDP_GATEWAY_URL: https://{host}
+          IDP_TELEMETRY_URL: http://alloy.monitoring.svc:4319
+          IDP_PULL_SECRET_NAME: registry
+  syncPolicy:
+    automated: {selfHeal: true, prune: true}
+    retry: {limit: -1, backoff: {duration: 10s, factor: 2, maxDuration: 1m}}

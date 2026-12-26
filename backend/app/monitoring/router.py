@@ -109,6 +109,11 @@ def list_missing(principal: Reader) -> list[str]:
     return _ask(sources.not_measured)
 
 
+@router.get("/monitoring/alerts")
+def list_platform_alerts(principal: Reader) -> list[str]:
+    return _ask(sources.platform_alerts)
+
+
 @router.get("/services/{service_id}/environments/{environment}/metrics")
 def get_metrics(
     service_id: uuid.UUID, environment: str, session: DbSession, principal: Reader,

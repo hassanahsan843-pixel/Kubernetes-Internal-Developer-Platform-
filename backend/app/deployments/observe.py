@@ -18,6 +18,9 @@ from app.environments.cluster import Cluster, Unreachable
 
 PROMETHEUS = "/api/v1/namespaces/monitoring/services/prometheus-operated:9090/proxy/api/v1/query"
 MIN_REQUESTS = 20
+NOT_FETCHED = ("ErrImagePull", "ImagePullBackOff", "RegistryUnavailable")
+AWAY = {"stage": "Monitoring", "name": "monitoring answers", "result": "unknown", "value": None}
+NO_IMAGE = {"stage": "Start", "name": "image fetched", "result": "unknown", "value": None}
 CONTROLLER_GRACE = 15  # it should act first, because it also names the cause
 CLIENTS, REQUESTS_SECONDS, SCRAPE_SECONDS = 4, 30, 7
 
@@ -33,6 +36,25 @@ def _text(item: dict, *path) -> str:
     for part in path:
         item = (item or {}).get(part) or {}
     return item if isinstance(item, str) else ""
+
+
+def blind(gates: list[dict]) -> bool:
+    """Whether data is missing because monitoring is away, and not because of the release."""
+    return AWAY in gates
+
+
+def _measured(api) -> bool:
+    """Whether Prometheus answers and still sees the cluster."""
+    try:
+        return bool(api.get(PROMETHEUS, query="count(kube_pod_info)")["data"]["result"])
+    except Unreachable, KeyError, TypeError:
+        return False
+
+
+def _fetched(pods: list[dict]) -> bool:
+    waiting = [(c.get("state") or {}).get("waiting") or {}
+               for p in pods for c in p.get("status", {}).get("containerStatuses", [])]  # fmt: skip
+    return not any(item.get("reason") in NOT_FETCHED for item in waiting)
 
 
 def look(service: str, namespace: str, release: str, since: datetime, cluster=Cluster) -> Seen:
@@ -57,7 +79,17 @@ def look(service: str, namespace: str, release: str, since: datetime, cluster=Cl
             runs = api.get(f"{argo}/namespaces/{namespace}/analysisruns", **selector)
             seen.gates = analysis(runs["items"] if runs else [])
             if seen.phase == "progressing" and any(g["result"] == "unknown" for g in seen.gates):
-                seen.message = "Held: monitoring gives no answer, so nothing moves forward"
+                seen.message = "Held: too few numbers to judge the new version yet"
+            missing = any(g["result"] == "unknown" for g in seen.gates) or seen.phase == "held"
+            if missing and not _measured(api):
+                seen.gates.append(AWAY)
+        if seen.phase in ("progressing", "failed"):
+            pods = api.get(f"/api/v1/namespaces/{namespace}/pods",
+                           labelSelector=f"idp/release={release}")  # fmt: skip
+            if not _fetched((pods or {}).get("items", [])):
+                seen.gates.append(NO_IMAGE)
+                if seen.phase == "progressing":
+                    seen.message = "The registry does not hand out the image yet"
     if seen.phase == "healthy":
         status = app.get("status", {})
         state = _text(status, "sync", "status"), _text(status, "health", "status")
@@ -203,6 +235,8 @@ def verify(namespace: str, service: str, release: str, values: dict, cluster=Clu
         used = f"container_memory_working_set_bytes{{{pod}}}"
         found = ask(f"max(max by (pod) ({used}) / on (pod) max by (pod) ({limit}))")
         gates.append(_gate("memory used", found, 0.9, found is not None and found < 0.9))
+        if any(gate["result"] == "unknown" for gate in gates) and not _measured(api):
+            gates.append(AWAY)
     return gates
 
 
@@ -216,11 +250,12 @@ def request(values: dict, seconds: float = REQUESTS_SECONDS) -> list[dict]:
     """The same path a visitor takes, so a fault between gateway and service shows too."""
     settings = get_settings()
     expect, path = values["check"]["expect"], values["check"]["path"]
+    gateway = settings.gateway_url.replace("{host}", values["hostname"])
     answers: list[tuple[float, bool, str]] = []
     end = time.monotonic() + seconds
 
     def client() -> None:
-        with httpx.Client(base_url=settings.gateway_url, timeout=10) as http:
+        with httpx.Client(base_url=gateway, timeout=10) as http:
             while time.monotonic() < end:
                 try:
                     reply = http.get(path, headers={"Host": values["hostname"]})

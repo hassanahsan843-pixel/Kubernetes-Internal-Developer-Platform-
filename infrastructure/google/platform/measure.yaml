@@ -1,0 +1,37 @@
+# On one computer Prometheus asks two ports beside the cluster. Here it asks each copy.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata: {name: platform, namespace: idp-platform}
+spec:
+  selector: {matchExpressions: [{key: idp/part, operator: In, values: [api, worker]}]}
+  podMetricsEndpoints:
+    - path: /metrics
+      interval: 15s
+      relabelings:
+        # The API answers on 8000 and the worker on 9100. The worker's chart names no port.
+        - {sourceLabels: [__meta_kubernetes_pod_label_idp_part], regex: api, targetLabel: __tmp_port, replacement: "8000"}
+        - {sourceLabels: [__meta_kubernetes_pod_label_idp_part], regex: worker, targetLabel: __tmp_port, replacement: "9100"}
+        - {sourceLabels: [__meta_kubernetes_pod_ip, __tmp_port], separator: ":", targetLabel: __address__}
+        - {targetLabel: app, replacement: idp-platform}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: measured, namespace: idp-platform}
+spec:
+  podSelector: {matchExpressions: [{key: idp/part, operator: In, values: [api, worker]}]}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}, podSelector: {matchLabels: {app.kubernetes.io/name: prometheus}}}]
+      ports: [{port: 8000}, {port: 9100}]
+---
+# The chart closes the namespace. This job needs the database.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: jobs, namespace: idp-platform}
+spec:
+  podSelector: {matchLabels: {job-name: database-roles}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}}]
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+    - ports: [{port: 5432}]
