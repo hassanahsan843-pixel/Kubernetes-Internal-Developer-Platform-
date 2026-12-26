@@ -22,6 +22,14 @@ THIS = NOW.replace(minute=0)
 HOUR = timedelta(hours=1)
 
 
+class Clock(datetime):
+    """Stands still. Otherwise these tests fail when a full hour passes while they run."""
+
+    @classmethod
+    def now(cls, tz=None):
+        return NOW
+
+
 # --- Rules, with numbers worked out by hand ---
 
 
@@ -125,6 +133,7 @@ def numbers(db, superuser, monkeypatch):
     monkeypatch.setattr(settings, "cluster_token", type(settings.cluster_token)("reader"))
     fake.cluster = lambda: real(httpx.MockTransport(fake.handle))
     monkeypatch.setattr("app.usage.router.Cluster", fake.cluster)
+    monkeypatch.setattr("app.usage.router.datetime", Clock)
     superuser.execute("TRUNCATE recommendations, resource_usage, usage_hours")
     db.commit()
     return fake
@@ -228,7 +237,7 @@ def test_new_prices_leave_the_past_alone(used, numbers, signed_in, superuser):
     try:
         made = engineer.post("/api/v1/analytics/rates", json=body)
         assert made.status_code == 201
-        assert datetime.fromisoformat(made.json()["valid_from"]) > datetime.now(UTC)
+        assert datetime.fromisoformat(made.json()["valid_from"]) > NOW
         assert engineer.post("/api/v1/analytics/rates", json=body).status_code == 409
         assert (
             engineer.post(
@@ -240,7 +249,7 @@ def test_new_prices_leave_the_past_alone(used, numbers, signed_in, superuser):
         assert after == before
         assert used.http.get("/api/v1/analytics/rates").json()["currency"] == "USD"
     finally:
-        superuser.execute("DELETE FROM rate_cards WHERE valid_from > now()")
+        superuser.execute("DELETE FROM rate_cards WHERE valid_from > %s", [NOW])
 
 
 def test_quotas(used, numbers):
