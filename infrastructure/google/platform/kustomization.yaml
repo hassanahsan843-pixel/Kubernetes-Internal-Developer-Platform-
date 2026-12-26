@@ -1,0 +1,13 @@
+# The platform's own namespace: its keys, the logins of its database, and what measures it.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources: [secrets.yaml, database.yaml, measure.yaml, backup.yaml]
+configMapGenerator: [{name: database-roles, namespace: idp-platform, files: [roles.sql]}]
+generatorOptions: {annotations: {argocd.argoproj.io/sync-wave: "1"}}
+replacements:
+  - source: {kind: ConfigMap, name: installation, fieldPath: data.project}
+    targets: [{select: {kind: SecretStore, name: google}, fieldPaths: [spec.provider.gcpsm.projectID]}]
+  - source: {kind: ConfigMap, name: installation, fieldPath: data.location}
+    targets: [{select: {kind: SecretStore, name: google}, fieldPaths: [spec.provider.gcpsm.auth.workloadIdentity.clusterLocation]}]
+  - source: {kind: ConfigMap, name: installation, fieldPath: data.bucket}
+    targets: [{select: {kind: CronJob, name: vault-backup}, fieldPaths: [spec.jobTemplate.spec.template.spec.containers.0.env.0.value]}]

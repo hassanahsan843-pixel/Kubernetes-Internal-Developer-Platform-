@@ -20,6 +20,7 @@ administrator, but it cannot open Vault.
 """
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -29,7 +30,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-KEYS = ROOT / ".kube/vault.json"
+# An installation elsewhere has its own folder: IDP_INSTALLATION=production means .kube/production.
+PLACES = {"": ".kube"} | {n: f".kube/{n}" for n in ("development", "staging", "production")}
+KUBE = ROOT / PLACES[os.environ.get("IDP_INSTALLATION", "")]
+KEYS = KUBE / "vault.json"
 # A service reads what is stored under its own namespace, and nothing else.
 SERVICES = """
 path "services/data/{{identity.entity.aliases.ACCESSOR.metadata.service_account_namespace}}/*" {
@@ -44,13 +48,19 @@ path "services/data/+/+" {
 """
 # The platform's own keys, in a place that PLATFORM does not reach.
 OWN = SERVICES.replace("services/", "platform/", 1)
+# A copy of everything, still locked. In a cloud a job makes one every six hours.
+COPIES = """
+path "sys/storage/raft/snapshot" {
+  capabilities = ["read"]
+}
+"""
 
 
 def vault(command, *, secret="", text="", check=True):
     """Run Vault's own program next to it. Secrets go in as input, where nobody can list them."""
     script = f"read -r VAULT_TOKEN; export VAULT_TOKEN; exec {command}"
     done = subprocess.run(
-        ["kubectl", "--kubeconfig", str(ROOT / ".kube/idp.yaml"), "exec", "-i", "-n", "vault",
+        ["kubectl", "--kubeconfig", str(KUBE / "idp.yaml"), "exec", "-i", "-n", "vault",
          "vault-0", "-c", "vault", "--", "sh", "-c", script],
         input=f"{secret}\n{text}".encode(), capture_output=True, timeout=60, check=False,
     )  # fmt: skip
@@ -169,6 +179,9 @@ def configure(root):
         "policies=platform-keys ttl=10m")  # fmt: skip
     run("vault write auth/kubernetes/role/services bound_service_account_names=secrets "
         "bound_service_account_namespaces='*' policies=services ttl=10m")  # fmt: skip
+    run("vault policy write copies -", COPIES)
+    run("vault write auth/kubernetes/role/backup bound_service_account_names=vault-backup "
+        "bound_service_account_namespaces=vault policies=copies ttl=10m")  # fmt: skip
     run("vault write auth/kubernetes/role/platform bound_service_account_names=platform-reader "
         "bound_service_account_namespaces=idp-system policies=platform ttl=5m")  # fmt: skip
 
@@ -192,8 +205,24 @@ def own_keys():
     return {k: v.strip('"').replace("\\n", "\n") for k, v in found.items()}
 
 
+def reader():
+    """The account with which the platform looks at its own cluster."""
+    command = ["kubectl", "--kubeconfig", str(KUBE / "idp.yaml"), "get", "secret",
+               "platform-reader", "-n", "idp-system", "-o", "jsonpath={.data}"]  # fmt: skip
+    # No shell, and the only part that varies is one of the four paths in PLACES.
+    # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args  # noqa: E501
+    reply = subprocess.run(command, check=True, capture_output=True)
+    data = json.loads(reply.stdout)
+    return {
+        "IDP_CLUSTER_CA": data["ca.crt"],
+        "IDP_CLUSTER_TOKEN": b64decode(data["token"]).decode(),
+    }
+
+
 def keys():
     found = own_keys()
+    if "IDP_INSTALLATION" in os.environ:  # there the platform runs inside and reads this too
+        found |= reader()
     login = b64encode(f"x-access-token:{found['IDP_REGISTRY_TOKEN']}".encode()).decode()
     store({"kyverno/registry": {"login": json.dumps({"auths": {"ghcr.io": {"auth": login}}})},
            "idp-platform/settings": found})  # fmt: skip

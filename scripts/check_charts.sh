@@ -37,7 +37,8 @@ refuse service --set hostname=x.test,strategy=other
 refuse service --set hostname=x.test,check.path=http://elsewhere
 refuse service --set workload=worker,strategy=canary
 [ "$(grep -c 'kind: ExternalSecret' /tmp/secrets.yaml)" = 2 ] || fail "the old secret is gone too early"
-refuse grep ExternalSecret /tmp/web.yaml
+refuse grep -E "ExternalSecret|imagePullSecrets" /tmp/web.yaml
+service --set hostname=x.test,pullSecret=registry | grep -q "imagePullSecrets: \[{name: registry}\]" || fail "no key for images"
 refuse service --set hostname=x.test,secrets.api-key=1
 refuse service --set hostname=x.test --set-string secrets.API_KEY=value  # a version, never a value
 refuse environment service=x,environment=qa

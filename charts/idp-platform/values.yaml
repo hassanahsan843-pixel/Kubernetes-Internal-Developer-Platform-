@@ -1,6 +1,7 @@
 # Images must be named by digest, for example ghcr.io/owner/idp-backend@sha256:...
 images: {backend: "", portal: ""}
 hostname: ""
+pullSecret: ""  # a Secret with access to the registry, where the machines have none
 gateway: {name: idp, namespace: envoy-gateway-system}
 # A Secret that must already exist. Its keys become IDP_* settings for the API and the
 # worker, for example IDP_DATABASE_URL. The key IDP_MIGRATION_URL holds the database

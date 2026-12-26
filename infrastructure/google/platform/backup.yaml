@@ -1,0 +1,53 @@
+# Vault every six hours. The copy is locked with the key at Google's key service, and the bucket lets
+# nobody change or delete it, not even this account.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: vault-backup, namespace: vault}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: vault-backup, namespace: vault}
+spec:
+  schedule: "20 */6 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 3
+      activeDeadlineSeconds: 900
+      template:
+        spec:
+          restartPolicy: Never
+          serviceAccountName: vault-backup
+          securityContext: {runAsNonRoot: true, runAsUser: 100, fsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
+          volumes:
+            - {name: copy, emptyDir: {}}
+            - {name: tls, secret: {secretName: vault-certificate, items: [{key: ca.crt, path: ca.crt}]}}
+          initContainers:
+            - name: save
+              image: hashicorp/vault:2.2.2@sha256:dfa48c2fa2b0099ccb47681ec5c4804bf5aec9d6879ecfee07ad4b92a5427ad6
+              command:
+                - sh
+                - -euc
+                - |
+                  VAULT_TOKEN=$(vault write -field=token auth/kubernetes/login role=backup jwt=@/var/run/secrets/kubernetes.io/serviceaccount/token)
+                  export VAULT_TOKEN
+                  vault operator raft snapshot save /copy/vault.snap
+                  vault operator raft snapshot inspect /copy/vault.snap > /dev/null
+              env:
+                - {name: VAULT_ADDR, value: "https://vault-active.vault.svc:8200"}
+                - {name: VAULT_CACERT, value: /tls/ca.crt}
+                - {name: VAULT_TLS_SERVER_NAME, value: vault.vault.svc}
+                - {name: HOME, value: /copy}
+              resources: {requests: {cpu: 20m, memory: 64Mi}, limits: {memory: 256Mi}}
+              securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+              volumeMounts: [{name: copy, mountPath: /copy}, {name: tls, mountPath: /tls, readOnly: true}]
+          containers:
+            - name: send
+              image: rclone/rclone:1.76.1@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134
+              command: [sh, -euc, 'rclone copyto --immutable /copy/vault.snap ":gcs,env_auth,bucket_policy_only:$BUCKET/vault/$(date -u +%Y%m%dT%H%M%SZ).snap"']
+              env: [{name: BUCKET, value: ""}, {name: RCLONE_CONFIG, value: /dev/null}, {name: HOME, value: /copy}]
+              resources: {requests: {cpu: 20m, memory: 64Mi}, limits: {memory: 256Mi}}
+              securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+              volumeMounts: [{name: copy, mountPath: /copy}]

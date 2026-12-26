@@ -1,9 +1,8 @@
 # On top of vault.yaml, in a cloud: three copies on three machines, and Google's key service unlocks
-# them. The four values come from infrastructure/terraform/live/google, and Vault proves who it is
-# with its Kubernetes account. Setting it up stays: python scripts/vault.py setup
+# them. The three empty values come from infrastructure/google/NAME/installation, and Vault proves
+# who it is with its Kubernetes account. Setting it up stays: python scripts/vault.py setup
 server:
-  serviceAccount: {annotations: {iam.gke.io/gcp-service-account: ""}}
-  extraEnvironmentVars: {GOOGLE_PROJECT: "", GOOGLE_REGION: "", VAULT_GCPCKMS_SEAL_KEY_RING: "", VAULT_GCPCKMS_SEAL_CRYPTO_KEY: ""}
+  extraEnvironmentVars: {GOOGLE_PROJECT: "", GOOGLE_REGION: "", VAULT_GCPCKMS_SEAL_KEY_RING: "", VAULT_GCPCKMS_SEAL_CRYPTO_KEY: vault}
   dataStorage: {size: 10Gi}
   ha:
     replicas: 3

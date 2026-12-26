@@ -225,6 +225,9 @@
           "minimum": 0
         }
       }
+    },
+    "pullSecret": {
+      "type": "string"
     }
   }
 }

@@ -93,7 +93,7 @@ export function Monitoring({ me }: { me: Me }) {
       </Loaded>
       {can(me, "jobs.manage") && (
         <p className="text-muted mt-6">
-          Dashboards for the cluster and the platform itself are in <a className="link" href="http://grafana.idp.localhost:28080/dashboards">Grafana</a>.
+          Dashboards for the cluster and the platform itself are in {location.hostname === "localhost" ? <a className="link" href="http://grafana.idp.localhost:28080/dashboards">Grafana</a> : "Grafana, for those with access to the cluster"}.
         </p>
       )}
     </>

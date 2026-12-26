@@ -161,7 +161,7 @@ def signers():
 def main():
     signers()
     found, offline = cases(), "--offline" in sys.argv
-    files = [f.name for f in sorted(POLICIES.glob("*.yaml"))]
+    files = [f.name for f in sorted(POLICIES.glob("*.yaml")) if f.stem != "kustomization"]
     known = {p["metadata"]["name"]: p["kind"] for name in files
              for p in yaml.safe_load_all((POLICIES / name).read_text("utf-8"))}  # fmt: skip
     untested = set(known) - {policy for policy, _, _ in found}

@@ -1,0 +1,31 @@
+# What differs from one installation to the next. Nothing here is secret. Not in use as long as it
+# says example.com. The first part is written by scripts/google_installation.py.
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: installation, annotations: {config.kubernetes.io/local-config: "true"}}
+data:
+  # From Terraform
+  project: "my-project-development"
+  region: "europe-west3"
+  keyRing: "idp-000000"
+  location: "europe-west3-a"
+  address: "192.0.2.10"
+  bucket: "my-project-development-backups"
+  domain: "development.example.com"
+  wildcard: "*.development.example.com"
+  wildcardDev: "*.dev.development.example.com"
+  wildcardStaging: "*.staging.development.example.com"
+  wildcardProduction: "*.production.development.example.com"
+  portalHost: "idp.development.example.com"
+  portalUrl: "https://idp.development.example.com"
+  loginHost: "login.development.example.com"
+  issuer: "https://login.development.example.com/realms/idp"
+  # Chosen by you
+  administrator: "admin@development.example.com"
+  githubOwner: "Kubernetes-Internal-Dev-Platform"
+  backendImage: "ghcr.io/hassanahsan843-pixel/idp-backend@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  portalImage: "ghcr.io/hassanahsan843-pixel/idp-portal@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+  # Where the parts of this installation are
+  settingsPath: "infrastructure/google/development/settings"
+  policiesPath: "infrastructure/google/development/policies"
+  platformPath: "infrastructure/google/development/platform"
