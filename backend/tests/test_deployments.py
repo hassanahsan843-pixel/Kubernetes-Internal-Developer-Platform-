@@ -958,3 +958,34 @@ def test_the_gitops_repository_is_prepared_once(monkeypatch):
     assert files == first and files["README.md"] == gitops.README
     assert set(files) == {"README.md", "rules/README.md", "exceptions/README.md"}
     assert rules == [["deletion", "non_fast_forward"]]
+
+
+def test_in_a_cloud_services_have_real_names_and_a_key_for_images(world, monkeypatch):
+    here = world.release()
+    monkeypatch.setattr(get_settings(), "services_domain", "example.com")
+    monkeypatch.setattr(get_settings(), "pull_secret_name", "registry")
+    row = world.db.get(Deployment, uuid.UUID(world.deploy(world.build()).json()["id"]))
+    values = row.release["values"]
+    assert values["hostname"] == f"{world.slug}.dev.example.com"
+    assert values["pullSecret"] == "registry"
+    before = world.db.get(Deployment, uuid.UUID(here["id"])).release["values"]
+    assert "pullSecret" not in before  # older charts would refuse it
+
+
+def test_visits_go_to_the_real_name_where_there_is_one(monkeypatch):
+    seen = []
+
+    class Client:
+        def __init__(self, base_url, timeout):
+            seen.append(base_url)
+
+        __enter__ = lambda self: self  # noqa: E731
+        __exit__ = lambda *_: None  # noqa: E731
+
+        def get(self, path, headers):
+            return httpx.Response(200)
+
+    monkeypatch.setattr(observe.httpx, "Client", Client)
+    monkeypatch.setattr(get_settings(), "gateway_url", "https://{host}")
+    observe.request({"check": {"expect": "", "path": "/"}, "hostname": "a.example.com"}, 0.1)
+    assert set(seen) == {"https://a.example.com"}

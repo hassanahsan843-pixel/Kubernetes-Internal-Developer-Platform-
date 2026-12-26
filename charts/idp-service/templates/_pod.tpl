@@ -18,6 +18,9 @@ metadata:
 spec:
   serviceAccountName: {{ .Release.Name }}
   automountServiceAccountToken: false
+  {{- with .Values.pullSecret }}
+  imagePullSecrets: [{name: {{ . }}}]
+  {{- end }}
   securityContext: {runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
   topologySpreadConstraints:
     - maxSkew: 1

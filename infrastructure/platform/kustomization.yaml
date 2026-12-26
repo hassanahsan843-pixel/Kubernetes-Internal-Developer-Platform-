@@ -1,0 +1,2 @@
+# Names the files, so that infrastructure/google can build on them.
+resources: [applications.yaml]

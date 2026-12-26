@@ -5,3 +5,6 @@ misconfigurations:
   - id: DS-0002
     paths: [infrastructure/backup/Dockerfile]
     statement: Older backups belong to root. compose.yaml takes every right away but changing to the user of the server for the check.
+  - id: GCP-0061
+    paths: [infrastructure/terraform/modules/google-cluster/main.tf]
+    statement: The control plane has no address, so there are no networks to list. Google asks who is there first.

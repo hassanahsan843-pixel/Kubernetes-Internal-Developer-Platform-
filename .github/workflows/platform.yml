@@ -22,6 +22,7 @@ jobs:
       - run: .venv/bin/python scripts/check_usage.py
       - run: .venv/bin/python scripts/check_policies.py
       - run: sh scripts/test_terraform.sh
+      - run: .venv/bin/python scripts/check_google.py
       - name: Chart renders for every service
         run: |
           image="ghcr.io/example/app@sha256:$(printf 'a%.0s' {1..64})"

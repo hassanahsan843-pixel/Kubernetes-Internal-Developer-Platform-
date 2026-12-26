@@ -250,11 +250,12 @@ def request(values: dict, seconds: float = REQUESTS_SECONDS) -> list[dict]:
     """The same path a visitor takes, so a fault between gateway and service shows too."""
     settings = get_settings()
     expect, path = values["check"]["expect"], values["check"]["path"]
+    gateway = settings.gateway_url.replace("{host}", values["hostname"])
     answers: list[tuple[float, bool, str]] = []
     end = time.monotonic() + seconds
 
     def client() -> None:
-        with httpx.Client(base_url=settings.gateway_url, timeout=10) as http:
+        with httpx.Client(base_url=gateway, timeout=10) as http:
             while time.monotonic() < end:
                 try:
                     reply = http.get(path, headers={"Host": values["hostname"]})

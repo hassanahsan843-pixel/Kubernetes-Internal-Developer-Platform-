@@ -1,0 +1,115 @@
+# What Argo CD installs at Google instead of on one computer. The values come from the installation.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources: [platform.yaml]
+patches:
+  # Google brings its own.
+  - target: {kind: Application, name: metrics-server}
+    patch: |
+      $patch: delete
+      apiVersion: argoproj.io/v1alpha1
+      kind: Application
+      metadata: {name: metrics-server}
+  - target: {kind: Application, name: vault}
+    patch: |
+      - {op: add, path: /spec/sources/0/helm/valueFiles/-, value: $settings/infrastructure/bootstrap/vault-cloud.yaml}
+  - target: {kind: Application, name: monitoring}
+    patch: |
+      - op: add
+        path: /spec/sources/0/helm/valuesObject
+        value:
+          coreDns: {enabled: false}
+          kubeDns: {enabled: false}
+          # Without a login anybody may look, so it has no address. See docs/operations/google-cloud.md.
+          prometheus: {prometheusSpec: {retentionSize: 40GB, storageSpec: {volumeClaimTemplate: {spec: {resources: {requests: {storage: 50Gi}}}}}, resources: {limits: {memory: 3Gi}}}}
+replacements:
+  - source: {kind: ConfigMap, name: installation, fieldPath: data.settingsPath}
+    targets:
+      - select: {kind: Application, name: settings}
+        fieldPaths:
+          - spec.source.path
+        options: {create: true}
+  - source: {kind: ConfigMap, name: installation, fieldPath: data.policiesPath}
+    targets:
+      - select: {kind: Application, name: policies}
+        fieldPaths:
+          - spec.source.path
+        options: {create: true}
+  - source: {kind: ConfigMap, name: installation, fieldPath: data.platformPath}
+    targets:
+      - select: {kind: Application, name: google}
+        fieldPaths:
+          - spec.source.path
+        options: {create: true}
+  - source: {kind: ConfigMap, name: installation, fieldPath: data.project}
+    targets:
+      - select: {kind: Application, name: vault}
+        fieldPaths:
+          - spec.sources.0.helm.valuesObject.server.extraEnvironmentVars.GOOGLE_PROJECT
+        options: {create: true}
+  - source: {kind: ConfigMap, name: installation, fieldPath: data.region}
+    targets:
+      - select: {kind: Application, name: vault}
+        fieldPaths:
+          - spec.sources.0.helm.valuesObject.server.extraEnvironmentVars.GOOGLE_REGION
+        options: {create: true}
+  - source: {kind: ConfigMap, name: installation, fieldPath: data.portalHost}
+    targets:
+      - select: {kind: Application, name: idp}
+        fieldPaths:
+          - spec.source.helm.valuesObject.hostname
+        options: {create: true}
+  - source: {kind: ConfigMap, name: installation, fieldPath: data.portalUrl}
+    targets:
+      - select: {kind: Application, name: login}
+        fieldPaths:
+          - spec.source.helm.valuesObject.publicUrl
+        options: {create: true}
+  - source: {kind: ConfigMap, name: installation, fieldPath: data.loginHost}
+    targets:
+      - select: {kind: Application, name: login}
+        fieldPaths:
+          - spec.source.helm.valuesObject.hostname
+        options: {create: true}
+  - source: {kind: ConfigMap, name: installation, fieldPath: data.issuer}
+    targets:
+      - select: {kind: Application, name: idp}
+        fieldPaths:
+          - spec.source.helm.valuesObject.settings.IDP_OIDC_ISSUER
+        options: {create: true}
+  - source: {kind: ConfigMap, name: installation, fieldPath: data.domain}
+    targets:
+      - select: {kind: Application, name: idp}
+        fieldPaths:
+          - spec.source.helm.valuesObject.settings.IDP_SERVICES_DOMAIN
+        options: {create: true}
+  - source: {kind: ConfigMap, name: installation, fieldPath: data.administrator}
+    targets:
+      - select: {kind: Application, name: idp}
+        fieldPaths:
+          - spec.source.helm.valuesObject.settings.IDP_BOOTSTRAP_ADMIN_EMAIL
+        options: {create: true}
+  - source: {kind: ConfigMap, name: installation, fieldPath: data.githubOwner}
+    targets:
+      - select: {kind: Application, name: idp}
+        fieldPaths:
+          - spec.source.helm.valuesObject.settings.IDP_GITHUB_OWNER
+        options: {create: true}
+  - source: {kind: ConfigMap, name: installation, fieldPath: data.backendImage}
+    targets:
+      - select: {kind: Application, name: idp}
+        fieldPaths:
+          - spec.source.helm.valuesObject.images.backend
+        options: {create: true}
+  - source: {kind: ConfigMap, name: installation, fieldPath: data.portalImage}
+    targets:
+      - select: {kind: Application, name: idp}
+        fieldPaths:
+          - spec.source.helm.valuesObject.images.portal
+        options: {create: true}
+  - source: {kind: ConfigMap, name: installation, fieldPath: data.keyRing}
+    targets:
+      - select: {kind: Application, name: vault}
+        fieldPaths:
+          - spec.sources.0.helm.valuesObject.server.extraEnvironmentVars.VAULT_GCPCKMS_SEAL_KEY_RING
+        options: {create: true}

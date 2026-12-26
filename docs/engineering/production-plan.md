@@ -10,9 +10,9 @@ The local platform keeps working through all of this. It is the place where ever
 |---|---|---|
 | P1 | Repository: protected branches, owners, compatibility, licenses, evidence for our own images | Done |
 | P2 | Backend: database connections, several workers, releases during outages, notifications | Done, live test open |
-| P3 | Recovery: encrypted copies elsewhere, Vault without unlocking by hand, sign-in for production | Built |
-| P4 | Google Cloud: network, cluster, database, keys, backups, sign-in without stored keys | Next |
-| P5 | Numbers: costs, delivery, model evaluation on real releases | Planned |
+| P3 | Recovery: encrypted copies elsewhere, Vault without unlocking by hand, sign-in for production | Done, live test open |
+| P4 | Google Cloud: network, cluster, database, keys, backups, sign-in without stored keys | Built, needs an account to run |
+| P5 | Numbers: costs, delivery, model evaluation on real releases | Next |
 | P6 | Public demonstration | Needs the owner's account and budget |
 
 ## Critical suggestions
@@ -98,4 +98,20 @@ With blue-green the controller has its own deadline, so there a long outage stil
 
 **No sign-out after a while without activity.** The portal asks for news by itself, so every open page would look active. A session ends after 8 hours in any case.
 
-**Still open:** databases that services asked for live only in the cluster. In the cloud, P4 gives them their own backups.
+**Still open:** databases that services asked for live only in the cluster and have no backup. In the cloud they are switched off until they do.
+
+## Google Cloud (P4)
+
+[The guide](../operations/google-cloud.md) lists the parts. Decisions:
+
+| Question | Answer |
+|---|---|
+| Which gateway? | The same as locally. Releases move traffic with it, and that is what was tested |
+| Cloud SQL or a database in the cluster? | Cloud SQL. It goes back to any minute, and it survives the cluster |
+| How does GitHub sign in? | As itself, only from `main`, only in an environment that waits for a person. No key exists |
+| How does the cluster sign in? | Each account by its name. No key exists |
+| Who can reach the control plane? | It has no address. Google asks who is there first |
+
+`scripts/check_google.py` builds all three installations, checks 237 objects and looks for anything that only works on one computer.
+
+**It found a fault in our own checks.** `scripts/test_terraform.sh` said PASS for a folder without tests, whatever was wrong in it. It no longer does, and every folder that existed before is valid.

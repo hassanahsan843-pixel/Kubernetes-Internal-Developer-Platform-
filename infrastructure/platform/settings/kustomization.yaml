@@ -1,0 +1,10 @@
+resources:
+  - certificates.yaml
+  - dns.yaml
+  - gateway-metrics.yaml
+  - gateway.yaml
+  - grafana.yaml
+  - platform-metrics.yaml
+  - platform-reader.yaml
+  - telemetry.yaml
+  - vault.yaml

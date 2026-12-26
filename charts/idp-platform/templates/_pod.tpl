@@ -18,6 +18,9 @@ volumeMounts:
 {{- end }}
 {{- define "idp-platform.podSpec" -}}
 automountServiceAccountToken: false
+{{- with .Values.pullSecret }}
+imagePullSecrets: [{name: {{ . }}}]
+{{- end }}
 enableServiceLinks: false  # their variables would start with IDP_PLATFORM_
 securityContext: {runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
 volumes:

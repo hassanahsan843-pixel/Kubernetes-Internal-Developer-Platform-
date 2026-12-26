@@ -1,0 +1,1 @@
+resources: [images.yaml, pods.yaml, routes.yaml]
