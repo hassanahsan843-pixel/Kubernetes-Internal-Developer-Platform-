@@ -5,14 +5,17 @@ import httpx
 import pytest
 from sqlalchemy import select
 
+from app.applications.models import Service
 from app.audit.service import AuditLog
 from app.core.config import get_settings
+from app.creations.models import Creation
 from app.deployments import settings as chart
 from app.deployments.models import ServiceEnvironment
 from app.environments import cluster
 from app.environments.cluster import Unreachable
 from app.infrastructure.models import InfrastructureResource
-from app.usage import rules, service
+from app.templates.models import Template, TemplateVersion
+from app.usage import forecast, rules, service
 from app.usage.models import Recommendation, Usage, UsageHour
 from app.usage.rules import Facts
 from tests.test_deployments import world  # noqa: F401
@@ -336,3 +339,87 @@ def test_a_week_is_counted_from_measured_hours(used, numbers, db):
         seen = service.facts(api, db, NOW)[used.namespace]
     assert seen.hours == 168 and len(seen.requests) == 168
     assert sum(seen.requests) == 2.0 * 24
+
+
+# --- Teams, waste and the next month ---
+
+
+def test_what_was_reserved_and_never_used(used, numbers):
+    numbers.series["working_set"] = [({"namespace": used.namespace, "name": "x"}, 0.05 * 2**30)]
+    service.roll_up(numbers.cluster, NOW)
+    seen = used.http.get("/api/v1/analytics/resources?days=1").json()
+    (item,) = seen["items"]
+    assert item["namespace"] == used.namespace
+    # Memory: 0.25 reserved, 0.05 used. Processor: 0.05 reserved, 0.2 used.
+    assert item["unused"] == pytest.approx(24 * 0.2 * 0.004)
+    assert item["beyond"] == pytest.approx(24 * 0.15 * 0.03)
+    assert seen["teams"] == [{"team": "Team", "cost": item["cost"], "unused": item["unused"]}]
+
+
+def test_the_next_month_by_hand():
+    assert forecast.month([(1.0, 1.0)] * 6 + [(9.0, 0.5)] * 5) is None  # six good days
+    week = forecast.month([(2.0, 1.0)] * 7)
+    assert (week.expected, week.low, week.high, week.days) == (60, None, None, 7)
+    assert forecast.month([(0.9, 0.9)] * 7).expected == pytest.approx(30)  # the gap counts too
+    grown = forecast.month([(1.0, 1.0)] * 7 + [(3.0, 1.0)] * 7)
+    assert (grown.expected, grown.low, grown.high) == (90, 30, 90)
+
+
+def test_the_next_month_needs_measured_days(used, numbers):
+    url = "/api/v1/analytics/resources?days=1"
+    assert used.http.get(url).json()["forecast"] is None
+    service.roll_up(numbers.cluster, NOW)
+    seen = used.http.get(url).json()
+    assert seen["forecast"]["days"] == 13  # fourteen days back begins in the middle of a day
+    assert seen["forecast"]["expected"] == pytest.approx(30 * seen["items"][0]["cost"])
+
+
+# --- From a template to production ---
+
+
+def test_the_way_from_a_template(world, db, signed_in):  # noqa: F811
+    url = "/api/v1/analytics/golden-path"
+    seen = world.http.get(url).json()
+    assert (seen["started"], seen["without_template"]) == (0, 1)
+    template = Template(slug=uuid.uuid4().hex[:20], name="Way", description="", runtime="python")
+    db.add(template)
+    db.flush()
+    old, new = (TemplateVersion(template_id=template.id, version=v, commit_sha="a" * 40)
+                for v in ("1.9.0", "1.10.0"))  # fmt: skip
+    db.add_all([old, new])
+    db.flush()
+    here = db.get(Service, uuid.UUID(world.service))
+    here.template_version_id = old.id
+    begun = datetime.now(UTC) - 2 * HOUR
+    db.add(Creation(service_id=here.id, template_version_id=old.id, status="succeeded",
+                    requested_by=uuid.UUID(world.owner.id), description="",
+                    created_at=begun))  # fmt: skip
+    db.commit()
+    world.release(test=True)  # a trial is no first release
+    assert world.http.get(url).json()["released"] == 0
+    world.release()
+    seen = world.http.get(url).json()
+    assert (seen["started"], seen["created"], seen["released"], seen["production"]) == (1, 1, 1, 0)
+    assert seen["first_release_median"] == pytest.approx(7200, abs=120)
+    assert seen["first_production_median"] is None
+    assert {"template": "Way", "services": 1, "newest": 0} in seen["templates"]
+    here.template_version_id = new.id
+    db.commit()
+    seen = world.http.get(url).json()
+    assert {"template": "Way", "services": 1, "newest": 1} in seen["templates"]
+    other = signed_in("developer").http.get(url).json()
+    assert other["started"] == 0 and all(t["services"] == 0 for t in other["templates"])
+
+
+def test_what_of_the_interface_is_used(used, numbers, monkeypatch):
+    monkeypatch.setattr("app.usage.path.Cluster", numbers.cluster)
+    url = "/api/v1/analytics/api-usage"
+    numbers.set('code=~"5.."', {"method": "GET", "route": "/a"}, 2.2)
+    numbers.set("idp_http_request_duration", {"method": "GET", "route": "/a"}, 40.4)
+    numbers.set("idp_http_request_duration", {"method": "POST", "route": "/b"}, 90)
+    numbers.set("idp_http_request_duration", {"method": "GET", "route": "/c"}, 0.2)
+    seen = used.http.get(url).json()
+    assert [(i["route"], i["requests"], i["failed"]) for i in seen["items"]] == [
+        ("/b", 90, 0), ("/a", 40, 2)]  # fmt: skip
+    numbers.down = True
+    assert used.http.get(url).json() == {"known": False, "days": 7, "items": []}

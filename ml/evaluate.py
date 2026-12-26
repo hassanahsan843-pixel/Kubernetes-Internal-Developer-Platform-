@@ -58,3 +58,13 @@ def better(y, a, b, *, seed=0, rounds=2000):
         found.append(f1(y[part], pa[part]) - f1(y[part], pb[part]))
     low, high = np.percentile(found, [2.5, 97.5])
     return {"difference": float(f1(y, pa) - f1(y, pb)), "low": float(low), "high": float(high)}
+
+
+def closer(y, a, b, *, seed=0, rounds=2000):
+    """How much less a is surprised by what happened than b, with its range. Above 0 is better."""
+    at = np.arange(len(y))
+    gain = np.log(np.clip(a[at, y], 1e-12, None)) - np.log(np.clip(b[at, y], 1e-12, None))
+    draw = np.random.default_rng(seed)
+    found = [gain[draw.integers(0, len(y), len(y))].mean() for _ in range(rounds)]
+    low, high = np.percentile(found, [2.5, 97.5])
+    return {"difference": float(gain.mean()), "low": float(low), "high": float(high)}

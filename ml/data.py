@@ -1,7 +1,14 @@
-"""SYNTHETIC deployments. They prove that the pipeline works and nothing about real releases.
+"""Releases to learn from: invented ones, or real ones from the platform.
+
+make() gives SYNTHETIC deployments. They prove that the pipeline works and nothing about real
+releases.
 
 The rules below are invented. A model that finds them has learned this file, not the world.
 """
+
+import json
+from datetime import datetime, timedelta
+from hashlib import sha256
 
 import numpy as np
 
@@ -55,3 +62,59 @@ def shrink(x):
     for column in (0, 3, 4, 5, 7, 9):
         x[:, column] = np.log1p(x[:, column])
     return x
+
+
+# --- Real releases, from "python -m app.risk.quality" ---
+
+LEARNED_AFTER = timedelta(days=1)  # the platform writes down an outcome one day later
+EACH = 10  # of every class in every part. With fewer, a measure is chance
+
+
+class TooFew(Exception):
+    """There is not enough yet to say anything."""
+
+
+def load(file):
+    """Inputs, outcomes, when each release began and when its outcome was known, in that order."""
+    content = file.read_bytes()
+    rows = [json.loads(line) for line in content.decode().splitlines()]
+    whole = [r for r in rows if None not in (r["features"].get(name) for name in FEATURES)]
+    whole.sort(key=lambda r: r["at"])
+    x = np.array([[r["features"][name] for name in FEATURES] for r in whole], float)
+    y = np.array([CLASSES.index(r["outcome"]) for r in whole], int)
+    begun = np.array([datetime.fromisoformat(r["at"]).timestamp() for r in whole])
+    learned = np.array([(datetime.fromisoformat(r["ended"]) + LEARNED_AFTER).timestamp()
+                        for r in whole])  # fmt: skip
+    about = {"version": sha256(content).hexdigest()[:12], "releases": len(rows),
+             "left_out": len(rows) - len(whole),
+             "until": whole[-1]["at"][:10] if whole else ""}  # fmt: skip
+    return x, y, begun, learned, about
+
+
+def split_real(x, y, begun, learned):
+    """By time, and without releases whose outcome nobody knew yet when the next part began."""
+    a, b = int(len(y) * 0.6), int(len(y) * 0.8)
+    parts = []
+    for start, end in ((0, a), (a, b), (b, len(y))):
+        keep = np.arange(start, end)
+        if end < len(y):
+            keep = keep[learned[start:end] <= begun[end]]
+        parts.append((x[keep], y[keep]))
+    for name, (_, known) in zip(("training", "choosing", "testing"), parts, strict=True):
+        for number, label in enumerate(CLASSES):
+            count = int((known == number).sum())
+            if count < EACH:
+                raise TooFew(f"Only {count} releases with the outcome {label} for {name}. "
+                             f"At least {EACH} are needed.")  # fmt: skip
+    return parts
+
+
+def usual(x):
+    """How each input was spread in training, to notice later that the world has changed."""
+    found = {}
+    for name, column in zip(FEATURES, x.T, strict=True):
+        edges = np.unique(np.quantile(column, np.arange(0.1, 1, 0.1)))
+        place = np.searchsorted(edges, column, side="left")
+        share = np.bincount(place, minlength=len(edges) + 1) / len(column)
+        found[name] = {"edges": edges.round(6).tolist(), "share": share.round(6).tolist()}
+    return found

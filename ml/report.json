@@ -52,7 +52,7 @@
       "log_loss": 0.7990620158551476,
       "calibration_error": 0.1987290000000001,
       "validation_loss": 0.7878861567227242,
-      "milliseconds": 0.07248647001688369
+      "milliseconds": 0.04002424499958579
     },
     "logistic": {
       "classes": {
@@ -102,7 +102,7 @@
       "log_loss": 0.4966822729432611,
       "calibration_error": 0.052463903105118496,
       "validation_loss": 0.47250432897917183,
-      "milliseconds": 0.25115646509220824
+      "milliseconds": 0.10076442999888968
     },
     "boosting": {
       "classes": {
@@ -152,7 +152,7 @@
       "log_loss": 0.5024659363910869,
       "calibration_error": 0.03682881327398245,
       "validation_loss": 0.4770947930913481,
-      "milliseconds": 1.4644602399494033
+      "milliseconds": 0.6818864749993736
     },
     "network": {
       "classes": {
@@ -202,7 +202,7 @@
       "log_loss": 0.5094666623017224,
       "calibration_error": 0.02770656863288929,
       "validation_loss": 0.4709231200023288,
-      "milliseconds": 0.027762259996961802
+      "milliseconds": 0.022518205000778835
     }
   },
   "network_minus": {
@@ -239,5 +239,14 @@
       "high": 0.041761026756052214
     }
   },
-  "served": "logistic"
+  "served": "logistic",
+  "than_no_model": {
+    "difference": 0.1398319684237624,
+    "low": 0.11297373236195543,
+    "high": 0.16707290489051063
+  },
+  "pytorch": {
+    "largest_gradient_difference": 1.1102230246251565e-16,
+    "macro_f1": 0.49833509294536515
+  }
 }

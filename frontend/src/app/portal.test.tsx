@@ -7,6 +7,7 @@ import { line, round } from "../components/Chart";
 import { money } from "../features/Costs";
 import { lasted } from "../features/Incidents";
 import { arrange } from "../features/Monitoring";
+import type { Quality } from "../features/Adoption";
 import { old } from "../features/Security";
 import { left, share } from "../features/Objectives";
 import { App } from "./App";
@@ -606,14 +607,14 @@ test("a secret is sent once and never shown again", async () => {
 const RATES = { currency: "USD", cpu_core_hour: "0.03", memory_gib_hour: "0.004", storage_gib_month: "0.1", sent_gib: "0.09", valid_from: "2000-01-01T00:00:00Z", set_by: null };
 const USE = {
   service_id: "s1", service: "shop-api", team: "Payments", environment: "dev", cpu_used: 1, cpu_requested: 8.4, memory_used: 12, memory_requested: 16,
-  storage: 0, received: 0.1, sent: 0.2, cost: 0.316,
+  storage: 0, received: 0.1, sent: 0.2, cost: 0.316, unused: 0, beyond: 0,
 };
 const ADVICE = {
   id: "r1", service_id: "s1", service: "shop-api", environment: "dev", rule: "memory-risk", evidence: "Uses 180 MB.", suggestion: "Raise the memory limit to 288 MB.",
   status: "open", decided_by: null, comment: "", config_version: null, can_accept: true, can_dismiss: true,
 };
 function costs(resources: object, advice: object[] = [], quotas: object = { known: true, items: [] }) {
-  replies["GET /analytics/resources"] = { body: { days: 7, hours: 168, measured: 1, rates: RATES, mixed_currencies: false, items: [USE], by_day: [], ...resources } };
+  replies["GET /analytics/resources"] = { body: { days: 7, hours: 168, measured: 1, rates: RATES, mixed_currencies: false, items: [USE], by_day: [], teams: [], forecast: null, ...resources } };
   replies["GET /analytics/recommendations"] = { body: advice };
   replies["GET /analytics/quotas"] = { body: quotas };
 }
@@ -645,4 +646,59 @@ test("a suggestion is accepted, or turned down with a reason", async () => {
   await user.click(screen.getByRole("button", { name: "Back" }));
   await user.click(screen.getByRole("button", { name: "Change the settings" }));
   await waitFor(() => expect(sent.some((s) => s.path.endsWith("/accept"))).toBe(true));
+});
+
+test("the next month, the teams and what was reserved for nothing", async () => {
+  costs({
+    items: [{ ...USE, cost: 8, unused: 2, beyond: 1 }, { ...USE, service_id: "s2", service: "books", team: "Library", cost: 2, unused: 0, beyond: 0 }],
+    teams: [{ team: "Payments", cost: 8, unused: 2 }, { team: "Library", cost: 2, unused: 0 }],
+    forecast: { expected: 40, low: 30, high: 50, days: 20 },
+  });
+  open("/costs");
+  await screen.findByText(/\$2.00 of it \(20%\) was reserved and never used/);
+  expect(screen.getByText("$40.00")).toBeTruthy();
+  expect(screen.getByText(/between \$30.00 and \$50.00/)).toBeTruthy();
+  expect(screen.getByText("80%")).toBeTruthy();
+});
+
+test("without a week of measurements nothing is said about the next month", async () => {
+  costs({});
+  open("/costs");
+  await screen.findByText(/can be said after seven days/);
+});
+
+const QUALITY: Quality = {
+  enabled: true, trained_on: "synthetic", model_version: "abc", outcomes: { low: 8, high: 2 }, enough: false, needed: 300, needed_each: 50,
+  judged: 10, right: 6, right_without_model: 8, high: 2, high_found: 1, calibration_error: 0.25,
+  drift: [{ input: "changed_files", index: 0.5, changed: true }, { input: "incidents", index: 0, changed: false }], overrides: { releases: 3, went_wrong: 1 },
+};
+
+function delivery(quality: object) {
+  replies["GET /deployments"] = { body: { items: [], next_cursor: null } };
+  replies["GET /approvals"] = { body: [] };
+  replies["GET /analytics/dora"] = { body: { days: 30, changes: 0, incidents: 0 } };
+  replies["GET /analytics/golden-path"] = { body: {
+    days: 90, started: 4, created: 3, failed: 1, released: 3, production: 1, first_release_median: 600, first_release_p90: 1200, first_production_median: null,
+    templates: [{ template: "FastAPI service", services: 5, newest: 4 }], without_template: 2,
+  } };
+  replies["GET /analytics/api-usage"] = { body: { known: false, days: 7, items: [] } };
+  replies["GET /analytics/risk-model"] = { body: quality };
+}
+
+test("the way to production and an honest word about the risk estimates", async () => {
+  delivery(QUALITY);
+  open("/deployments");
+  await screen.findByText("3 of 4 (75%)");
+  expect(screen.getByText("4 of 5 (80%)")).toBeTruthy();
+  expect(await screen.findByText(/10 releases with a known end of the 300 it takes/)).toBeTruthy();
+  expect(screen.getByText(/Always saying what happens most often is right for 8/)).toBeTruthy();
+  expect(screen.getByText("changed files")).toBeTruthy();
+  expect(screen.getByText("3, of which 1 went wrong")).toBeTruthy();
+});
+
+test("risk estimates that are switched off are not mentioned", async () => {
+  delivery({ enabled: false });
+  open("/deployments");
+  await screen.findByText("3 of 4 (75%)");
+  await waitFor(() => expect(screen.queryByText("How good the risk estimates are")).toBeNull());
 });

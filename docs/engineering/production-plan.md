@@ -12,7 +12,7 @@ The local platform keeps working through all of this. It is the place where ever
 | P2 | Backend: database connections, several workers, releases during outages, notifications | Done, live test open |
 | P3 | Recovery: encrypted copies elsewhere, Vault without unlocking by hand, sign-in for production | Done, live test open |
 | P4 | Google Cloud: network, cluster, database, keys, backups, sign-in without stored keys | Built, needs an account to run |
-| P5 | Numbers: costs, delivery, model evaluation on real releases | Next |
+| P5 | Numbers: costs, delivery, model evaluation on real releases | Built, the model waits for real releases |
 | P6 | Public demonstration | Needs the owner's account and budget |
 
 ## Critical suggestions
@@ -115,3 +115,30 @@ With blue-green the controller has its own deadline, so there a long outage stil
 `scripts/check_google.py` builds all three installations, checks 237 objects and looks for anything that only works on one computer.
 
 **It found a fault in our own checks.** `scripts/test_terraform.sh` said PASS for a folder without tests, whatever was wrong in it. It no longer does, and every folder that existed before is valid.
+
+## Measuring (P5)
+
+| Question | Where | How |
+|---|---|---|
+| What does each team cost? | Resources and cost | Each namespace belongs to one service, and each service to one team |
+| What is reserved and never used? | Resources and cost | Per hour, so a busy hour does not hide a quiet one |
+| What will the next month cost? | Resources and cost | From the last week, between the cheapest and the dearest of four. Says nothing before seven well measured days |
+| How long from a template to the first release, and to production? | Deployments | From services started in the last 90 days. Those that never got there are counted, but have no time |
+| Which templates are used, and are they up to date? | Deployments | All services |
+| What of the API is used? | Deployments | Counts from Prometheus, nothing about who |
+| Were the risk estimates right? | Deployments, once `IDP_RISK_ESTIMATES` is on | One day after each release |
+
+### Learning from real releases
+
+The model still learned from **invented** releases. It gives advice, and no release depends on it. To train it on real ones:
+
+```
+docker compose exec -T worker python -m app.risk.quality > releases.jsonl
+python ml/train.py --data releases.jsonl
+```
+
+- The file has no names of people or services. Its version is a hash of its content, and the model remembers it.
+- The split is by time. A release whose outcome was not known yet when the next part began is left out, because nobody could have learned from it.
+- With fewer than 10 releases of each outcome in any part, nothing is trained. The portal asks for more: 300, with 50 of each.
+- The new model replaces the old one only if it is surely better than always giving the usual shares.
+- The portal compares it with always saying what happens most often, shows how far its percentages are off, and which inputs no longer look like those it learned from.

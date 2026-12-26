@@ -1,7 +1,10 @@
-"""Train the network and its baselines on synthetic releases, compare them, and keep the best.
+"""Train the network and its baselines on releases, compare them, and keep the best.
 
-Usage: python ml/train.py [--torch]     writes ml/report.json and backend/app/risk/model.json
+Usage: python ml/train.py [--torch]        synthetic releases
+       python ml/train.py --data FILE      real ones, from "python -m app.risk.quality"
 
+Writes ml/report.json, or ml/report-real.json, and backend/app/risk/model.json. A model of real
+releases replaces the present one only if it beats what anybody could say without a model.
 --torch trains the same network again in PyTorch and compares both.
 """
 
@@ -12,8 +15,8 @@ from pathlib import Path
 
 import network
 import numpy as np
-from data import CLASSES, FEATURES, make, shrink, split
-from evaluate import better, report
+from data import CLASSES, FEATURES, TooFew, load, make, shrink, split, split_real, usual
+from evaluate import better, closer, report
 from sklearn.ensemble import GradientBoostingClassifier
 from sklearn.linear_model import LogisticRegression
 
@@ -46,8 +49,20 @@ def trees(model):
 
 
 def main():
-    x, y = make()
-    (train_x, train_y), (valid_x, valid_y), (test_x, test_y) = split(x, y)
+    if "--data" not in sys.argv:
+        return run(split(*make()), "synthetic", ROOT / "ml/report.json", MODEL)
+    x, y, begun, learned, about = load(Path(sys.argv[sys.argv.index("--data") + 1]))
+    name = f"{len(y)} real releases until {about['until']}, version {about['version']}"
+    try:
+        parts = split_real(x, y, begun, learned)
+    except TooFew as error:
+        sys.exit(f"Not trained. {error} The present model stays.")
+    return run(parts, name, ROOT / "ml/report-real.json", MODEL, about)
+
+
+def run(parts, source, report_file, model_file, about=None):
+    (train_x, train_y), (valid_x, valid_y), (test_x, test_y) = parts
+    real = about is not None
     a, b, c = shrink(train_x), shrink(valid_x), shrink(test_x)
     mean, spread = a.mean(axis=0), a.std(axis=0)
     a, b, c = ((part - mean) / spread for part in (a, b, c))
@@ -64,7 +79,8 @@ def main():
         "boosting": lambda raw, z: boost.predict_proba(z),
         "network": lambda raw, z: network.forward(layers, z)[0],
     }
-    result = {"data": "synthetic", "gradient_check": slope, "releases": len(y),
+    count = sum(len(known) for _, known in parts)
+    result = {"data": source, "gradient_check": slope, "releases": count,
               "tested_on": len(test_y), "models": {}, "network_minus": {}}  # fmt: skip
     guesses = {}
     for name, ask in models.items():
@@ -86,12 +102,23 @@ def main():
     best = min(simple, key=lambda name: result["models"][name]["validation_loss"])
     if all(seen["low"] > 0 for seen in result["chosen_by"].values()):
         best = "network"
+    if real and best == "rule":  # the platform calculates models only
+        best = min(simple[1:], key=lambda name: result["models"][name]["validation_loss"])
     result["served"] = best
+    often = np.bincount(train_y, minlength=3) / len(train_y)
+    result["than_no_model"] = closer(valid_y, trial[best], np.tile(often, (len(valid_y), 1)))
+    if real:
+        result["dataset"] = about
+        result["replaces"] = result["than_no_model"]["low"] > 0
     if "--torch" in sys.argv:
         result["pytorch"] = in_torch(layers, a, train_y, b, valid_y, c, test_y)
-    (ROOT / "ml/report.json").write_text(json.dumps(result, indent=2) + "\n", "utf-8")
+    report_file.write_text(json.dumps(result, indent=2) + "\n", "utf-8")
+    if real and not result["replaces"]:
+        print("The new model is not surely better than no model, so the present one stays.")
+        return result
 
-    held = {"kind": best, "trained_on": "synthetic", "features": FEATURES, "classes": CLASSES,
+    held = {"kind": best, "trained_on": source, "usual": usual(train_x),
+            "features": FEATURES, "classes": CLASSES,
             "mean": np.round(mean, 6).tolist(), "spread": np.round(spread, 6).tolist()}  # fmt: skip
     if best == "network":
         held["layers"] = [[np.round(w, 6).tolist(), np.round(v, 6).tolist()] for w, v in layers]
@@ -104,14 +131,15 @@ def main():
     examples = [0, 1, 2, 3, 4]
     held["examples"] = [{"features": test_x[n].tolist(), "expected": guesses[best][n].tolist()}
                         for n in examples]  # fmt: skip
-    MODEL.parent.mkdir(exist_ok=True)
-    MODEL.write_text(json.dumps(held, separators=(",", ":")) + "\n", "utf-8")
+    model_file.parent.mkdir(exist_ok=True)
+    model_file.write_text(json.dumps(held, separators=(",", ":")) + "\n", "utf-8")
     for name, seen in result["models"].items():
         high = seen["classes"]["high"]
         print(f"{name:9} F1 {seen['macro_f1']:.3f}  high: recall {high['recall']:.2f} precision "
               f"{high['precision']:.2f} PR-AUC {high['pr_auc']:.2f}  calibration "
               f"{seen['calibration_error']:.3f}")  # fmt: skip
     print(f"gradient check {slope:.1e}  served: {best}  {result.get('pytorch', '')}")
+    return result
 
 
 def in_torch(layers, a, train_y, b, valid_y, c, test_y):

@@ -69,7 +69,7 @@ def main():
                f"{folder.as_posix()}:/opt/keycloak/data/import:ro", *given, pod["image"],
                *pod["args"])  # fmt: skip
         port = docker("port", NET, "8080").split(":")[-1].strip()
-        end = time.monotonic() + 120
+        end = time.monotonic() + 240  # it builds itself first
         while ask(port, "/realms/idp")[0] != 200:
             if time.monotonic() > end:
                 sys.exit(docker("logs", "--tail", "30", NET) or "It did not start.")

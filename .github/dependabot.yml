@@ -20,15 +20,19 @@ updates:
     open-pull-requests-limit: 3
     groups: {portal: {update-types: [minor, patch]}}
   - package-ecosystem: docker
-    directories: [/backend, /frontend, /infrastructure/terraform, /services/sample-api, /templates/fastapi, /templates/worker]
+    directories: [/backend, /frontend, /infrastructure/backup, /infrastructure/terraform, /services/sample-api, /templates/fastapi, /templates/worker]
     schedule: {interval: weekly}
     cooldown: {default-days: 7}
     groups: {images: {patterns: ["*"]}}
+    # A new major version cannot open the old data. It has to be moved with a backup, by hand.
+    ignore: [{dependency-name: postgres, update-types: ["version-update:semver-major"]}]
   - package-ecosystem: docker-compose
     directories: [/, /tests/security]
     schedule: {interval: weekly}
     cooldown: {default-days: 7}
     groups: {compose: {patterns: ["*"]}}
+    # A new major version cannot open the old data. It has to be moved with a backup, by hand.
+    ignore: [{dependency-name: postgres, update-types: ["version-update:semver-major"]}]
   - package-ecosystem: terraform
     directories: ["/infrastructure/terraform/modules/*", "/infrastructure/terraform/live/*", /infrastructure/terraform/runner]
     schedule: {interval: monthly}
