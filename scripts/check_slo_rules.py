@@ -139,6 +139,22 @@ def platform_cases():
     yield alert("the platform is not even asked", "NotMeasured",
                 [{"series": up, "values": "1x10 stale"}], {"app": "idp-platform"},
                 text + "idp-platform", guide, 14, 18)  # fmt: skip
+    for name, rule, high, more, summary in (
+        ("connections run out", "DatabaseNearlyFull", "idp_database_connections", {},
+         "The platform's database has hardly any free connection"),
+        ("work waits", "JobsNotDone", "idp_jobs_oldest_waiting_seconds", {"queue": "default"},
+         "Background work has been waiting for minutes, so releases stand still"),
+        ("scans are missing", "ScansOverdue", "idp_scans_overdue", {},
+         "Images in use have not been scanned for three days"),
+    ):  # fmt: skip
+        labels = ",".join(f'{k}="{v}"' for k, v in ({"instance": "a"} | more).items())
+        series = [{"series": f"{high}{{{labels}}}", "values": "0x10 900x200"}]
+        if rule == "DatabaseNearlyFull":
+            series = [{"series": f'{high}{{{labels},login="{n}"}}', "values": "10x10 45x200"}
+                      for n in "ab"]  # fmt: skip
+            series.append({"series": 'idp_database_connections_limit{instance="a"}',
+                           "values": "100x210"})  # fmt: skip
+        yield alert(name, rule, series, {"scope": "platform"} | more, summary, guide, 12, 80)
     # A new version of a service that is starting is not the platform's trouble.
     yield alert(
         "a node is silent, and a service too",

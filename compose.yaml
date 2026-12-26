@@ -26,6 +26,7 @@ x-backend: &backend
     IDP_CLUSTER_TOKEN: ${IDP_CLUSTER_TOKEN:-}
     IDP_REGISTRY_TOKEN: ${IDP_REGISTRY_TOKEN:-}
     IDP_GITHUB_WEBHOOK_SECRET: ${IDP_GITHUB_WEBHOOK_SECRET:-}
+    IDP_NOTIFY_URL: ${IDP_NOTIFY_URL:-}  # a chat room that hears about releases and incidents
     IDP_TERRAFORM_ENABLED: ${IDP_TERRAFORM_ENABLED:-false}
     # The platform's own traces and logs go to the cluster. Without one, nothing is sent.
     IDP_TELEMETRY_URL: ${IDP_TELEMETRY_URL:-http://host.docker.internal:28080}
@@ -33,6 +34,8 @@ x-backend: &backend
 services:
   postgres:
     image: postgres:18.7-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    # Enough for every process and a second worker. tests/unit/test_connections.py adds them up.
+    command: [postgres, -c, max_connections=150]
     mem_limit: 512m
     restart: unless-stopped
     environment:
@@ -79,6 +82,7 @@ services:
       KC_DB: postgres
       KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
       KC_DB_USERNAME: keycloak
+      KC_DB_POOL_MAX_SIZE: "15"
       KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD}
       KC_HOSTNAME: http://localhost:28180
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
@@ -151,6 +155,7 @@ services:
       IDP_CLUSTER_URL: ${IDP_CLUSTER_URL:-}
       IDP_CLUSTER_CA: ${IDP_CLUSTER_CA:-}
       IDP_TERRAFORM_ENABLED: ${IDP_TERRAFORM_ENABLED:-false}
+      IDP_DATABASE_CONNECTIONS: "2"  # it does one thing at a time
       IDP_TELEMETRY_URL: ${IDP_TELEMETRY_URL:-http://host.docker.internal:28080}
       IDP_TERRAFORM_CLUSTER_TOKEN: ${IDP_TERRAFORM_CLUSTER_TOKEN:-}
       IDP_TERRAFORM_STATE_URL: postgres://idp_requests:${IDP_TERRAFORM_REQUESTS_PASSWORD:-}@postgres:5432/terraform_requests?sslmode=disable

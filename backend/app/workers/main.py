@@ -15,9 +15,9 @@ async def main(queues: list[str]) -> None:
     configure_logging()
     ordinary = "default" in queues
     telemetry.start("idp-worker" if ordinary else "idp-terraform")
-    if ordinary:
-        start_http_server(9100)  # the runner accepts no connections
     settings = get_settings()
+    if ordinary:
+        start_http_server(settings.metrics_port)  # the runner accepts no connections
     connector = procrastinate.PsycopgConnector(conninfo=settings.database_url.get_secret_value())
     with jobs.replace_connector(connector) as app:
         await _run(app, settings, queues)

@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import notifications
 from app.applications.models import Service
 from app.audit.service import record
 from app.core.config import get_settings
@@ -37,6 +38,7 @@ from app.templates.models import Template, TemplateVersion
 log = logging.getLogger(__name__)
 SOON, LATER = 3, 10
 HELD_LIMIT = 300  # no verdict for this long means going back
+BLIND_LIMIT = 3600  # while monitoring is away, a release stays where it is for this long
 SYNC_LIMIT = 600
 ROLLBACK_LIMIT = 600
 WORKER_PROOF = 40  # seconds a worker must run without a restart
@@ -117,6 +119,7 @@ class _Step:
                 session.add(Approval(deployment_id=current.id, requested_by=current.requested_by))
             move(session, current, state, message, **fields)
             place = session.get(ServiceEnvironment, self.place.id)
+            notifications.release(session, current, self.service, self.environment, message)
             incidents.after_release(session, current, place, self.service, self.environment)
 
     def wait(self, observation: str, *, contact: bool = True, gates=None) -> float:
@@ -142,7 +145,7 @@ class _Step:
 
 
 def advance(deployment_id: uuid.UUID, github=GitHub, look=observe.look,
-            verify=observe.verify) -> int | None:  # fmt: skip
+            verify=observe.verify, visit=observe.request) -> int | None:  # fmt: skip
     """Do the next step. Returns when to look again, or None when there is nothing to do."""
     step = _Step(deployment_id)
     if step.state not in ACTIVE or step.state == "awaiting_approval":
@@ -153,7 +156,7 @@ def advance(deployment_id: uuid.UUID, github=GitHub, look=observe.look,
         if step.state == "committing":
             return _commit(step, github)
         if step.state in ("syncing", "progressing"):
-            return _watch(step, look)
+            return _watch(step, look, visit)
         if step.state == "verifying":
             return _verify(step, verify)
         return _roll_back(step, github, look, verify)
@@ -262,13 +265,30 @@ def _name(step: _Step) -> tuple[str, str]:
     return step.service.slug, step.place.namespace
 
 
-def _watch(step: _Step, look) -> int:
+def _hold(step: _Step, gates: list[dict]) -> int:
+    """Monitoring is away. That says nothing about the release, so no deadline runs meanwhile."""
+    if (datetime.now(UTC) - step.deployment.state_since).total_seconds() > BLIND_LIMIT:
+        reason = f"Monitoring was away for {BLIND_LIMIT // 60} minutes, so nobody could judge it"
+        _give_up(step, reason, proven=False, gates=gates)
+        return 0
+    message = "Monitoring does not answer. The release stays where it is until it does"
+    step.wait(message, contact=False, gates=gates)
+    return LATER
+
+
+def _watch(step: _Step, look, visit) -> int:
     seen = look(*_name(step), step.release["values"]["release"], step.deployment.created_at)
     if seen.phase == "failed":
         # A failure is proof only if the version was judged. Missing data is not.
-        results = {gate["result"] for gate in seen.gates}
+        # The pods may be gone by now, so what was seen a moment ago counts too.
+        no_image = observe.NO_IMAGE in seen.gates or observe.NO_IMAGE in step.deployment.gates
+        gates = [g for g in seen.gates if g != observe.NO_IMAGE] + [observe.NO_IMAGE] * no_image
+        results = {gate["result"] for gate in gates}
         proven = "fail" in results or "unknown" not in results
-        _give_up(step, seen.message, proven=proven, gates=seen.gates)
+        why = seen.message
+        if no_image and not proven:
+            why = "The registry did not hand out the image, so it never ran and was not judged"
+        _give_up(step, why, proven=proven, gates=gates)
         return 0
     if seen.phase == "healthy":
         step.move("verifying", seen.message, gates=seen.gates)
@@ -276,6 +296,13 @@ def _watch(step: _Step, look) -> int:
     if step.state == "syncing" and seen.phase in ("progressing", "held"):
         step.move("progressing", seen.message, gates=seen.gates)
         return SOON
+    if observe.blind(seen.gates):
+        return _hold(step, seen.gates)
+    unknown = [g for g in seen.gates if g["result"] == "unknown" and g != observe.NO_IMAGE]
+    if unknown and not step.worker and step.release["settings"]["strategy"] == "canary":
+        # The requests of the release's own check have ended, for example during an outage. A
+        # share of these reaches the new version, so there is something to measure again.
+        visit(step.release["values"])
     waited = step.wait(seen.message, gates=seen.gates)
     # Before Argo CD has seen the change, nothing runs that would need undoing.
     limit = SYNC_LIMIT if seen.phase == "syncing" else HELD_LIMIT
@@ -313,6 +340,8 @@ def _verify(step: _Step, verify) -> int | None:
     if result == "pass":
         step.move("succeeded", message, gates=gates)
         return None
+    if observe.blind(final):
+        return _hold(step, gates)
     if step.wait(message, gates=gates) > HELD_LIMIT:
         _give_up(step, f"No verdict in time. {message}", proven=False, gates=gates)
         return 0

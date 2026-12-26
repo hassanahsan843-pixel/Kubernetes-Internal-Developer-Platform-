@@ -31,7 +31,14 @@ export async function call<T>(path: string, options: Options = {}): Promise<{ da
   } catch {
     throw new ApiError(0, "unreachable", "The platform could not be reached. Check your connection.");
   }
-  const json = reply.headers.get("content-type")?.includes("json") ? await reply.json() : null;
+  let json = null;
+  try {
+    if (reply.status !== 204) json = await reply.json();
+  } catch {
+    // Something between the browser and the platform answered, or the answer was cut off. An
+    // empty page would look as if there were nothing.
+    if (reply.ok) throw new ApiError(reply.status, "unreadable", "The answer could not be read. Try again.");
+  }
   if (!reply.ok) {
     const fields = (json?.errors ?? []) as { field: string; message: string }[];
     const details = fields.map((f) => `${f.field.replace(/^body\./, "")}: ${f.message}`).join("; ");
