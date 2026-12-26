@@ -10,8 +10,13 @@ settings: {}  # further IDP_* settings that are not secret
 # What the platform must reach outside the cluster. The database port is usually the only
 # one besides HTTPS.
 egressPorts: [443, 5432]
+# What the database allows, and what else is connected to it: Keycloak, backups, people. The chart
+# refuses more copies than fit.
+database: {maxConnections: 150, others: 25}
 api:
   replicas: 2
+  # With this on, the number of copies follows the load, never below "replicas".
+  autoscaling: {enabled: false, max: 4, cpu_percent: 70}
   resources: {requests: {cpu: 50m, memory: 192Mi}, limits: {memory: 384Mi}}
 worker:
   replicas: 1

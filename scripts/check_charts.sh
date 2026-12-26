@@ -50,6 +50,14 @@ platform "$both" --set settings.IDP_GITHUB_OWNER=o > /tmp/platform.yaml
 [ "$(grep -c 'key: IDP_MIGRATION_URL' /tmp/platform.yaml)" = 1 ] || fail "only the migration may own the schema"
 refuse platform "images.backend=ghcr.io/o/b:latest,images.portal=ghcr.io/o/p@$digest"
 refuse platform "$both" --set settings.IDP_COOKIE_KEY=x  # secrets do not belong in values
+platform "$both" --set api.autoscaling.enabled=true,worker.replicas=2 > /tmp/platform-scaled.yaml
+[ "$(grep -c '^  replicas: 2' /tmp/platform-scaled.yaml)" = 2 ] || fail "the autoscaler does not own the API"
+refuse platform "$both" --set api.replicas=10  # more connections than the database has
+platform "$both" --set api.replicas=10,database.maxConnections=250 > /tmp/platform-many.yaml
+login() { helm template login /charts/idp-keycloak -n idp-platform --set database.url=jdbc:postgresql://db:5432/keycloak "$@"; }
+login --set hostname=login.example.com,publicUrl=https://idp.example.com > /tmp/login.yaml
+refuse grep -E 'idp\.test|start-dev|localhost:' /tmp/login.yaml  # nothing made for one computer
+refuse login --set hostname=login.example.com,publicUrl=http://idp.example.com
 for file in /tmp/*.yaml; do echo "---"; cat "$file"; done
 INSIDE
 }

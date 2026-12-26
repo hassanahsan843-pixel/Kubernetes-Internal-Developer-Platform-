@@ -1,0 +1,103 @@
+{{- $name := .Release.Name }}
+# Only read when the realm does not exist yet. Later changes are made in Keycloak and saved with
+# the database.
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: {{ $name }}-realm}
+data:
+  realm.json: |
+{{ .Files.Get "files/realm.json" | indent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: {{ $name }}, labels: {app: {{ $name }}}}
+spec:
+  replicas: {{ .Values.replicas }}
+  revisionHistoryLimit: 3
+  strategy: {rollingUpdate: {maxUnavailable: 0, maxSurge: 1}}
+  selector: {matchLabels: {app: {{ $name }}}}
+  template:
+    metadata: {labels: {app: {{ $name }}}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false  # their variables would start with KC_
+      securityContext: {runAsNonRoot: true, runAsUser: 1000, fsGroup: 1000, seccompProfile: {type: RuntimeDefault}}
+      topologySpreadConstraints:
+        - {maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: ScheduleAnyway, labelSelector: {matchLabels: {app: {{ $name }}}}}
+      volumes: [{name: realm, configMap: {name: {{ $name }}-realm}}]
+      containers:
+        - name: keycloak
+          image: {{ .Values.image }}
+          args: [start, --import-realm]
+          envFrom: [{secretRef: {name: {{ .Values.secretName }}}}]
+          env:
+            - {name: KC_DB, value: postgres}
+            - {name: KC_DB_URL, value: {{ .Values.database.url | quote }}}
+            - {name: KC_DB_USERNAME, value: {{ .Values.database.username | quote }}}
+            - {name: KC_DB_POOL_MAX_SIZE, value: "10"}
+            - {name: KC_HOSTNAME, value: "https://{{ .Values.hostname }}"}
+            # The gateway ends TLS and says so. Nobody else can reach this port.
+            - {name: KC_HTTP_ENABLED, value: "true"}
+            - {name: KC_PROXY_HEADERS, value: xforwarded}
+            - {name: KC_HEALTH_ENABLED, value: "true"}
+            - {name: KC_METRICS_ENABLED, value: "true"}
+            - {name: KC_CACHE_EMBEDDED_MTLS_ENABLED, value: "true"}
+            - {name: IDP_PUBLIC_URL, value: {{ .Values.publicUrl | quote }}}
+          ports: [{name: http, containerPort: 8080}, {name: manage, containerPort: 9000}]
+          startupProbe: {httpGet: {path: /health/started, port: manage}, periodSeconds: 3, failureThreshold: 100}
+          readinessProbe: {httpGet: {path: /health/ready, port: manage}, periodSeconds: 5, timeoutSeconds: 3}
+          livenessProbe: {httpGet: {path: /health/live, port: manage}, periodSeconds: 10, timeoutSeconds: 3}
+          lifecycle: {preStop: {sleep: {seconds: 5}}}
+          resources: {{ toJson .Values.resources }}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          volumeMounts: [{name: realm, mountPath: /opt/keycloak/data/import, readOnly: true}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: {{ $name }}}
+spec:
+  selector: {app: {{ $name }}}
+  ports: [{name: http, port: 80, targetPort: http}]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: {name: {{ $name }}}
+spec:
+  maxUnavailable: 1
+  selector: {matchLabels: {app: {{ $name }}}}
+---
+# Signing in, and nothing else. The administration needs access to the cluster:
+# kubectl port-forward service/{{ $name }} 8080:80
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: {{ $name }}}
+spec:
+  parentRefs: [{name: {{ .Values.gateway.name }}, namespace: {{ .Values.gateway.namespace }}}]
+  hostnames: [{{ .Values.hostname }}]
+  rules:
+    - matches:
+        - {path: {type: PathPrefix, value: /realms/idp}}
+        - {path: {type: PathPrefix, value: /resources}}
+      backendRefs: [{name: {{ $name }}, port: 80}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: {{ $name }}}
+spec:
+  podSelector: {matchLabels: {app: {{ $name }}}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ .Values.gateway.namespace }}}}}]
+      ports: [{port: 8080}]
+    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}}]
+      ports: [{port: 9000}]
+    - from: [{podSelector: {matchExpressions: [{key: idp/part, operator: In, values: [api]}]}}]
+      ports: [{port: 8080}]
+    - from: [{podSelector: {matchLabels: {app: {{ $name }}}}}]  # the copies share sessions
+      ports: [{port: 7800}, {port: 57800}]
+  egress:
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}, podSelector: {matchLabels: {k8s-app: kube-dns}}}]
+      ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
+    - ports: [{port: {{ .Values.database.port }}}]
+    - to: [{podSelector: {matchLabels: {app: {{ $name }}}}}]
+      ports: [{port: 7800}, {port: 57800}]

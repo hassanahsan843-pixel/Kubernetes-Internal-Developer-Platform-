@@ -1,0 +1,31 @@
+# On top of vault.yaml, in a cloud: three copies on three machines, and Google's key service unlocks
+# them. The four values come from infrastructure/terraform/live/google, and Vault proves who it is
+# with its Kubernetes account. Setting it up stays: python scripts/vault.py setup
+server:
+  serviceAccount: {annotations: {iam.gke.io/gcp-service-account: ""}}
+  extraEnvironmentVars: {GOOGLE_PROJECT: "", GOOGLE_REGION: "", VAULT_GCPCKMS_SEAL_KEY_RING: "", VAULT_GCPCKMS_SEAL_CRYPTO_KEY: ""}
+  dataStorage: {size: 10Gi}
+  ha:
+    replicas: 3
+    disruptionBudget: {enabled: true}
+    raft:
+      config: |
+        ui = false
+        listener "tcp" {
+          address         = "[::]:8200"
+          cluster_address = "[::]:8201"
+          tls_cert_file   = "/vault/tls/tls.crt"
+          tls_key_file    = "/vault/tls/tls.key"
+          tls_min_version = "tls12"
+        }
+        seal "gcpckms" {}
+        storage "raft" {
+          path = "/vault/data"
+          retry_join {
+            auto_join             = "provider=k8s namespace=vault label_selector=\"app.kubernetes.io/name=vault,component=server\""
+            auto_join_scheme      = "https"
+            leader_ca_cert_file   = "/vault/tls/ca.crt"
+            leader_tls_servername = "vault.vault.svc"
+          }
+        }
+        service_registration "kubernetes" {}

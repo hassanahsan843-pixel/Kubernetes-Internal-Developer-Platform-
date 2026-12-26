@@ -16,28 +16,47 @@ export function Settings({ me }: { me: Me }) {
         <dt>Signed in as</dt><dd>{me.email}</dd>
         <dt>Your roles</dt><dd>{names(me.roles)}</dd>
       </dl>
+      <SignOutEverywhere />
       {can(me, "access.manage") && <Users />}
       {can(me, "jobs.manage") && <FailedJobs />}
     </>
   );
 }
 
+function SignOutEverywhere() {
+  const submit = useSubmit<{ provider_logout_url: string }>([], (done) => location.assign(done.provider_logout_url));
+  return (
+    <div className="mt-6">
+      <button className="button" disabled={submit.isPending} onClick={() => submit.mutate({ path: "/auth/logout-everywhere", method: "POST" })}>Sign out on all devices</button>
+      <Problem error={submit.error} />
+    </div>
+  );
+}
+
 function Users() {
   const users = useUsers();
+  const access = useSubmit([["users"]]);
   const [editing, setEditing] = useState("");
   return (
     <section className="mt-10">
       <h2 className="mb-3">Users and roles</h2>
+      <Problem error={access.error} />
       <Loaded query={users}>
         {(items) => (
           <Table head={["User", "Roles", "Actions"]}>
             {items.map((user) => (
               <tr key={user.id}>
-                <td>{user.name}<div className="text-muted text-sm">{user.email}</div></td>
+                <td>{user.name}{!user.active && <span className="text-muted"> (disabled)</span>}<div className="text-muted text-sm">{user.email}</div></td>
                 <td>{editing === user.id ? <RolesForm user={user} close={() => setEditing("")} /> : names(user.roles)}</td>
                 <td>
                   {editing !== user.id && (
-                    <button className="link" aria-label={`Change roles of ${user.name}`} onClick={() => setEditing(user.id)}>Change</button>
+                    <div className="flex flex-wrap gap-x-4">
+                      <button className="link" aria-label={`Change roles of ${user.name}`} onClick={() => setEditing(user.id)}>Change</button>
+                      {user.active && (
+                        <button className="link" disabled={access.isPending} aria-label={`Sign out ${user.name} everywhere`} onClick={() => access.mutate({ path: `/users/${user.id}/sessions`, method: "DELETE" })}>Sign out</button>
+                      )}
+                      <button className="link" disabled={access.isPending} aria-label={`${user.active ? "Disable" : "Enable"} ${user.name}`} onClick={() => access.mutate({ path: `/users/${user.id}/active`, method: "PUT", body: { active: !user.active } })}>{user.active ? "Disable" : "Enable"}</button>
+                    </div>
                   )}
                 </td>
               </tr>
