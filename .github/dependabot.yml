@@ -1,0 +1,35 @@
+# New versions arrive as pull requests, a week after they came out. Fixes for known holes come
+# at once. Versions named inside scripts and workflows' commands have to be raised by hand.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: weekly}
+    cooldown: {default-days: 7}
+    groups: {actions: {patterns: ["*"]}}
+  - package-ecosystem: uv
+    directories: [/backend, /services/sample-api, /templates/fastapi, /templates/worker]
+    schedule: {interval: weekly}
+    cooldown: {default-days: 7}
+    open-pull-requests-limit: 3
+    groups: {python: {update-types: [minor, patch]}}
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule: {interval: weekly}
+    cooldown: {default-days: 7}
+    open-pull-requests-limit: 3
+    groups: {portal: {update-types: [minor, patch]}}
+  - package-ecosystem: docker
+    directories: [/backend, /frontend, /infrastructure/terraform, /services/sample-api, /templates/fastapi, /templates/worker]
+    schedule: {interval: weekly}
+    cooldown: {default-days: 7}
+    groups: {images: {patterns: ["*"]}}
+  - package-ecosystem: docker-compose
+    directories: [/, /tests/security]
+    schedule: {interval: weekly}
+    cooldown: {default-days: 7}
+    groups: {compose: {patterns: ["*"]}}
+  - package-ecosystem: terraform
+    directories: ["/infrastructure/terraform/modules/*", "/infrastructure/terraform/live/*", /infrastructure/terraform/runner]
+    schedule: {interval: monthly}
+    groups: {terraform: {patterns: ["*"]}}

@@ -1,0 +1,4 @@
+misconfigurations:
+  - id: DS-0002
+    paths: [infrastructure/terraform/Dockerfile]
+    statement: It runs for one command on the operator's computer and needs access to Docker there.
