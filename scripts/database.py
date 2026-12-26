@@ -1,20 +1,32 @@
 """Back up, check and restore the platform's databases.
 
 Usage: python scripts/database.py backup | list | copy FOLDER | drill | restore FILE
+       python scripts/database.py keys FILE | kit | fetch KEYFILE | open KEYFILE FOLDER
 
-  backup   saves all databases now. The service "backup" also does it once a day
+  backup   saves all databases now, restores them once as a check, and sends an encrypted copy
+           away. The service "backup" also does it once a day
   copy     copies all backups to a folder, best on another disk
   drill    saves, restores into an empty server beside the real one, and compares every table.
            Also looks for the last audit entry of the backup before in the real server
   restore  replaces the databases by a backup, after saving what is there now
 
+Copies elsewhere can only be read with a private key that is not on this computer:
+  keys     makes a pair. The private one goes to FILE, best on a stick. .env gets the public one
+  kit      sends .env, Vault's unlock key and its newest copy away, encrypted. Do it after
+           changing a key
+  fetch    on a new computer: gets the newest copy and puts it into the list, for "restore"
+  open     on a new computer: unpacks the newest kit into a folder
+
 A backup holds sessions and password hashes. Keep copies where only you can read them.
 """
 
+import io
 import re
 import subprocess
 import sys
+import tarfile
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -78,6 +90,77 @@ def load(file, *server):
 
 def image():
     return run(*COMPOSE, "config", "--images", "postgres").stdout.split()[0]
+
+
+def tool(script, data=None):
+    """Run a script where age, rclone and the other place are at hand."""
+    done = subprocess.run([*COMPOSE, "run", "--rm", "-T", "--no-deps", "--entrypoint", "sh",
+                           "backup", "-eo", "pipefail", "-c", f"umask 077; {script}"],
+                          input=data, cwd=ROOT, check=False, capture_output=True)  # fmt: skip
+    if done.returncode:
+        sys.exit(f"That did not work: {done.stderr.decode(errors='replace')[-400:]}")
+    return done.stdout
+
+
+def keys(name):
+    file, env = Path(name).resolve(), ROOT / ".env"
+    if file.exists() or ROOT in file.parents:
+        sys.exit("Choose a new file outside this folder, best on a stick or another disk.")
+    held = env.read_text("utf-8")
+    if re.search(r"^BACKUP_RECIPIENT=.", held, re.MULTILINE):
+        sys.exit("There is a key already. Older copies need it. To replace it on purpose, delete "
+                 "BACKUP_RECIPIENT from .env and keep the old private key.")  # fmt: skip
+    made = tool("age-keygen 2>/dev/null").decode()
+    file.write_text(made, "ascii")
+    file.chmod(0o600)
+    public = re.search(r"public key: (age1\w+)", made)[1]
+    end = "" if held.endswith("\n") else "\n"
+    env.write_text(f"{held}{end}BACKUP_RECIPIENT={public}\n", "utf-8", newline="\n")
+    print(f"The private key is in {file}. Keep it, and a second one elsewhere: without it nobody "
+          "can read a copy. Now set BACKUP_TARGET, see docs/operations/recovery.md")  # fmt: skip
+
+
+def kit():
+    """What a backup alone does not give back: the keys."""
+    held = [
+        ROOT / ".env",
+        ROOT / ".kube/vault.json",
+        *ROOT.glob(".kube/vault-old-*.json"),
+        *sorted(ROOT.glob(".kube/vault-2*.snap"))[-1:],
+    ]
+    held = [file for file in held if file.exists()]
+    packed = io.BytesIO()
+    with tarfile.open(fileobj=packed, mode="w") as tar:
+        for file in held:
+            tar.add(file, file.relative_to(ROOT).as_posix())
+    ready = 'test -n "$BACKUP_RECIPIENT" && test -n "$BACKUP_TARGET"'
+    if tool(f"{ready} && echo yes || echo no").strip() != b"yes":
+        sys.exit("Nothing was sent. It needs a key and a place: docs/operations/recovery.md")
+    name = f"/tmp/kit-{datetime.now(UTC):%Y%m%dT%H%M%SZ}.tar"
+    print(tool(f"cat > {name}; sh /backup.sh send {name}", packed.getvalue()).decode().strip())
+    print("Inside:", ", ".join(file.name for file in held))
+
+
+def newest(pattern, key, then):
+    find = f"rclone --quiet lsf --include '{pattern}' \"$BACKUP_TARGET\" | sort | tail -n 1"
+    return tool(f"cat > /tmp/key; name=$({find}); [ -n \"$name\" ] || exit 3; "
+                f"rclone --quiet cat \"$BACKUP_TARGET/$name\" | age -d -i /tmp/key {then}",
+                Path(key).read_bytes())  # fmt: skip
+
+
+def fetch(key):
+    newest("*.sql.gz.age", key, '> /backups/.fetched; gunzip -c < /backups/.fetched > /dev/null; '
+           'mv /backups/.fetched "/backups/${name%.age}"')  # fmt: skip
+    print(f"Fetched. Newest in the list: {files()[-1]}")
+
+
+def open_kit(key, folder):
+    packed = newest("kit-*.tar.age", key, "")
+    target = Path(folder).resolve()
+    target.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(fileobj=io.BytesIO(packed)) as tar:
+        tar.extractall(target, filter="data")
+        print(f"Unpacked into {target}: {', '.join(tar.getnames())}")
 
 
 def audit_kept(file):
@@ -157,10 +240,13 @@ def copy(folder):
 
 if __name__ == "__main__":
     alone = {"backup": backup, "list": lambda: print("\n".join(files())), "drill": drill}
-    given = {"restore": restore, "copy": copy}
+    alone["kit"] = kit
+    given = {"restore": restore, "copy": copy, "keys": keys, "fetch": fetch}
     if len(sys.argv) == 2 and sys.argv[1] in alone:
         alone[sys.argv[1]]()
     elif len(sys.argv) == 3 and sys.argv[1] in given:
         given[sys.argv[1]](sys.argv[2])
+    elif len(sys.argv) == 4 and sys.argv[1] == "open":
+        open_kit(*sys.argv[2:])
     else:
         sys.exit(__doc__)

@@ -5,6 +5,8 @@ import re
 import sys
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
@@ -68,3 +70,9 @@ def test_main_needs_the_checks_and_nobody_is_exempt():
     assert [check["context"] for check in wanted] == ["all-checks"]
     with_review = protect_repository.rulesets(1)["main"][2]["parameters"]
     assert with_review["require_code_owner_review"] and with_review["require_last_push_approval"]
+
+
+def test_every_place_uses_the_same_keycloak():
+    local = yaml.safe_load((ROOT / "compose.yaml").read_text("utf-8"))["services"]["keycloak"]
+    chart = yaml.safe_load((ROOT / "charts/idp-keycloak/values.yaml").read_text("utf-8"))
+    assert chart["image"] == local["image"]

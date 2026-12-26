@@ -152,6 +152,20 @@ def not_measured(cluster=Cluster) -> list[str]:
     return sorted({item["metric"].get("app") or item["metric"].get("job", "?") for item in found})
 
 
+def platform_alerts(cluster=Cluster) -> list[str]:
+    """What is wrong with the platform itself, in the words of its alerts."""
+    with cluster() as api:
+        reply = api.get(f"{PROMETHEUS}/rules", type="alert")
+    if reply is None:
+        raise Unreachable("Monitoring is not running.")
+    return sorted({
+        alert["annotations"]["summary"]
+        for group in reply["data"]["groups"] for rule in group["rules"]
+        for alert in rule.get("alerts") or []
+        if alert["state"] == "firing" and alert["labels"].get("scope") == "platform"
+    })  # fmt: skip
+
+
 # --- Logs ---
 
 

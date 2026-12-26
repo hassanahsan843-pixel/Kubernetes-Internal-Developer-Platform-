@@ -1,6 +1,7 @@
 import json
 import uuid
 from base64 import b64decode, b64encode
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -111,13 +112,16 @@ def world(db, register, signed_in, monkeypatch):
         body = {"service_id": str(service), "environment": environment, "artifact_id": artifact}
         return (client or http).post("/api/v1/deployments", json=body | more, headers=key())
 
+    visits = []
+
     def step(deployment, seen=None, gates=GOOD):
         def look(*_):
             if isinstance(seen, Exception):
                 raise seen
             return seen or Seen("healthy", "ok")
 
-        return engine.advance(uuid.UUID(deployment), git.client, look, lambda *a: gates)
+        return engine.advance(uuid.UUID(deployment), git.client, look, lambda *a: gates,
+                              visits.append)  # fmt: skip
 
     def finish(deployment, seen=None, gates=GOOD):
         for _ in range(12):
@@ -140,7 +144,7 @@ def world(db, register, signed_in, monkeypatch):
     return SimpleNamespace(
         db=db, git=git, slug=slug, service=str(service), owner=made.owner, team=made.team,
         http=http, build=build, deploy=deploy, step=step, finish=finish, state=state,
-        release=release, config=config, signed_in=signed_in,
+        release=release, config=config, signed_in=signed_in, visits=visits,
     )  # fmt: skip
 
 
@@ -268,6 +272,84 @@ def test_missing_data_never_passes_and_goes_back_after_the_limit(world):
     assert done["state"] == "rolled_back"
     # It was never judged, so it is not held against the image.
     assert not world.db.get(Deployment, uuid.UUID(second)).proven_bad
+
+
+def _since(world, deployment, seconds):
+    world.db.execute(text("UPDATE deployments SET waited_seconds = :s, state_since = now() - "
+                          "make_interval(secs => :s) WHERE id = :d"),
+                     {"s": seconds, "d": deployment})  # fmt: skip
+    world.db.commit()
+
+
+@pytest.mark.parametrize("where", ["progressing", "verifying"])
+def test_a_release_waits_while_monitoring_is_away_and_then_goes_on(world, where):
+    world.release()
+    second = world.deploy(world.build()).json()["id"]
+    blind = [*NO_DATA, observe.AWAY]
+    seen = Seen("progressing", "25%", blind) if where == "progressing" else None
+    for _ in range(4):
+        world.step(second, seen, gates=blind)
+    assert world.state(second)["state"] == where
+    # Longer than any deadline for missing data. It is not the release that is late.
+    world.db.execute(text("UPDATE deployments SET state_since = now() - interval '50 minutes' "
+                          "WHERE id = :d"), {"d": second})  # fmt: skip
+    world.db.commit()
+    assert world.step(second, seen, gates=blind) == engine.LATER
+    row = world.db.get(Deployment, uuid.UUID(second), populate_existing=True)
+    assert (row.state, row.waited_seconds < 61) == (where, True)
+    assert "Monitoring does not answer" in row.observation
+    assert world.visits == []
+    assert world.finish(second)["state"] == "succeeded"
+
+
+def test_nobody_waits_for_monitoring_forever(world):
+    world.release()
+    second = world.deploy(world.build()).json()["id"]
+    seen = Seen("held", "?", [*NO_DATA, observe.AWAY])
+    for _ in range(4):
+        world.step(second, seen)
+    _since(world, second, engine.BLIND_LIMIT + 1)
+    world.step(second, seen)
+    row = world.db.get(Deployment, uuid.UUID(second), populate_existing=True)
+    assert (row.state, row.proven_bad) == ("rolling_back", False)
+    assert "Monitoring was away" in row.reason
+
+
+def test_a_version_that_nobody_visits_gets_visitors(world):
+    world.release()
+    second = world.deploy(world.build()).json()["id"]
+    for _ in range(4):
+        world.step(second, Seen("progressing", "25%", NO_DATA))
+    assert world.visits and world.visits[0]["hostname"]
+
+
+def test_a_registry_that_is_away_is_not_held_against_the_image(world):
+    world.release()
+    build = world.build()
+    second = world.deploy(build).json()["id"]
+    for _ in range(4):
+        world.step(second, Seen("progressing", "waiting", [observe.NO_IMAGE]))
+    assert world.visits == []
+    world.step(second, Seen("failed", "ProgressDeadlineExceeded", []))  # the pods are gone
+    done = world.finish(second)
+    assert done["state"] == "rolled_back" and "registry" in done["reason"]
+    assert world.deploy(build).status_code == 202  # without a reason
+
+
+def test_two_workers_on_one_release_do_it_once(world):
+    world.release()
+    second = world.deploy(world.build()).json()["id"]
+    world.step(second)
+    with ThreadPoolExecutor(8) as pool:
+        for _ in range(4):
+            list(pool.map(lambda _: world.step(second), range(8)))
+    done = world.finish(second)
+    assert done["state"] == "succeeded"
+    assert len([c for c in world.git.commits if second in c["message"]]) == 1
+    states = [e["state"] for e in done["events"] if e["message"] != "Waiting"]
+    assert sorted(set(states), key=states.index) == [
+        "validating", "committing", "syncing", "verifying", "succeeded"]  # fmt: skip
+    assert states.count("succeeded") == 1
 
 
 def _wait(world, deployment, seconds):
@@ -666,7 +748,29 @@ def test_a_silent_prometheus_is_shown_as_held(monkeypatch):
     run = {"metadata": {}, "status": {"metricResults": [metric]}}
     seen = _cluster(monkeypatch, {"phase": "Progressing", "currentPodHash": "b"}, runs=[run])
     assert "Held" in seen.message
-    assert [(g["name"], g["result"]) for g in seen.gates] == [("error-rate", "unknown")]
+    assert [g["name"] for g in seen.gates] == ["error-rate", "monitoring answers"]
+    assert observe.blind(seen.gates)
+
+
+def test_an_image_that_cannot_be_fetched_is_recognized(monkeypatch):
+    def seen(reason, status):
+        waiting = [{"state": {"waiting": {"reason": reason}}}]
+        pods = {"items": [{"metadata": {"name": "p"}, "status": {"containerStatuses": waiting}}]}
+        monkeypatch.setattr(FakeCluster, "handle", _with_pods(pods))
+        return _cluster(monkeypatch, status)
+
+    starting = {"phase": "Progressing", "currentPodHash": "b"}
+    assert observe.NO_IMAGE in seen("ImagePullBackOff", dict(starting)).gates
+    assert observe.NO_IMAGE in seen("ErrImagePull", {"phase": "Degraded", "message": "x"}).gates
+    assert observe.NO_IMAGE not in seen("CrashLoopBackOff", dict(starting)).gates
+
+
+def _with_pods(pods, real=FakeCluster.handle):
+    def handle(self, request):
+        self.objects["/api/v1/namespaces/shop-dev/pods"] = pods
+        return real(self, request)
+
+    return handle
 
 
 def _check(monkeypatch, answers, restarts=0):
@@ -687,11 +791,14 @@ def _check(monkeypatch, answers, restarts=0):
             if answers is None:
                 raise Unreachable
             query = params["query"]
+            if "kube_pod_info" in query:
+                return {"data": {"result": [{"value": [0, "9"]}]}}
             value = next(v for k, v in answers.items() if k in query)
             return {"data": {"result": [{"value": [0, value]}] if value else []}}
 
     values = {"workload": "web", "gate": {"maxErrorRate": 0.01, "maxP95Seconds": 0.5}}
     gates = observe.verify("n", "s", NEW, values, Api, send=lambda _: [])
+    assert observe.blind(gates) == (answers is None)
     return engine._verdict(gates)[0]
 
 
@@ -851,3 +958,34 @@ def test_the_gitops_repository_is_prepared_once(monkeypatch):
     assert files == first and files["README.md"] == gitops.README
     assert set(files) == {"README.md", "rules/README.md", "exceptions/README.md"}
     assert rules == [["deletion", "non_fast_forward"]]
+
+
+def test_in_a_cloud_services_have_real_names_and_a_key_for_images(world, monkeypatch):
+    here = world.release()
+    monkeypatch.setattr(get_settings(), "services_domain", "example.com")
+    monkeypatch.setattr(get_settings(), "pull_secret_name", "registry")
+    row = world.db.get(Deployment, uuid.UUID(world.deploy(world.build()).json()["id"]))
+    values = row.release["values"]
+    assert values["hostname"] == f"{world.slug}.dev.example.com"
+    assert values["pullSecret"] == "registry"
+    before = world.db.get(Deployment, uuid.UUID(here["id"])).release["values"]
+    assert "pullSecret" not in before  # older charts would refuse it
+
+
+def test_visits_go_to_the_real_name_where_there_is_one(monkeypatch):
+    seen = []
+
+    class Client:
+        def __init__(self, base_url, timeout):
+            seen.append(base_url)
+
+        __enter__ = lambda self: self  # noqa: E731
+        __exit__ = lambda *_: None  # noqa: E731
+
+        def get(self, path, headers):
+            return httpx.Response(200)
+
+    monkeypatch.setattr(observe.httpx, "Client", Client)
+    monkeypatch.setattr(get_settings(), "gateway_url", "https://{host}")
+    observe.request({"check": {"expect": "", "path": "/"}, "hostname": "a.example.com"}, 0.1)
+    assert set(seen) == {"https://a.example.com"}

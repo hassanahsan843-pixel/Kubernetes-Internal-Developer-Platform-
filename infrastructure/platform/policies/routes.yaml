@@ -10,12 +10,13 @@ spec:
     namespaceSelector: {matchExpressions: [{key: idp/service, operator: Exists}]}
     resourceRules:
       - {apiGroups: [gateway.networking.k8s.io], apiVersions: ["*"], operations: [CREATE, UPDATE], resources: [httproutes]}
+  variables: [{name: domain, expression: "'idp.localhost'"}]
   validations:
     - message: A service is reachable under its own address only. Another one needs an approved exception.
       expression: >-
         object.spec.?hostnames.orValue([]).size() > 0 && object.spec.hostnames.all(h,
         h == namespaceObject.metadata.labels['idp/service'] + '.' +
-        namespaceObject.metadata.labels['idp/environment'] + '.idp.localhost')
+        namespaceObject.metadata.labels['idp/environment'] + '.' + variables.domain)
 ---
 apiVersion: policies.kyverno.io/v1
 kind: ValidatingPolicy

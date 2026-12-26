@@ -8,11 +8,11 @@ The local platform keeps working through all of this. It is the place where ever
 
 | Stage | Content | State |
 |---|---|---|
-| P1 | Repository: protected branches, owners, compatibility, licenses, evidence for our own images | Built |
-| P2 | Backend: database connections, several workers, releases during outages, notifications | Next |
-| P3 | Recovery: encrypted copies elsewhere, Vault without unlocking by hand, sign-in for production | Planned |
-| P4 | Google Cloud: network, cluster, database, keys, backups, sign-in without stored keys | Planned |
-| P5 | Numbers: costs, delivery, model evaluation on real releases | Planned |
+| P1 | Repository: protected branches, owners, compatibility, licenses, evidence for our own images | Done |
+| P2 | Backend: database connections, several workers, releases during outages, notifications | Done, live test open |
+| P3 | Recovery: encrypted copies elsewhere, Vault without unlocking by hand, sign-in for production | Done, live test open |
+| P4 | Google Cloud: network, cluster, database, keys, backups, sign-in without stored keys | Built, needs an account to run |
+| P5 | Numbers: costs, delivery, model evaluation on real releases | Next |
 | P6 | Public demonstration | Needs the owner's account and budget |
 
 ## Critical suggestions
@@ -68,3 +68,50 @@ The local platform keeps working through all of this. It is the place where ever
 1. A Google Cloud project with a billing account and a limit.
 2. A domain name, for certificates that browsers accept.
 3. A place away from this computer for backups and the keys that open them.
+
+## How a release behaves during an outage (P2)
+
+| Situation | Before | Now |
+|---|---|---|
+| Errors or slowness above the limit | Goes back | Goes back |
+| Monitoring is away | Went back after about 2 minutes | Stays where it is for up to an hour. That time counts against no deadline |
+| Monitoring is back, but nobody visits | Went back for lack of data | The platform sends requests itself, a share reaches the new version. Only for canary |
+| Monitoring works, but knows nothing about this version | Goes back after 5 minutes | The same. That is the version's fault |
+| Registry is away before the release | Waits | Waits |
+| Registry goes away while pods start | Went back, **image marked as bad** | Goes back, image not marked. The next try needs no reason |
+| Signature wrong, vulnerability with a fix | Refused | Refused |
+
+With blue-green the controller has its own deadline, so there a long outage still ends in going back.
+
+**PgBouncer** was advised and is not used. The sum of all processes fits into 150 connections with room for a second worker, a test adds them up, and the queue needs `LISTEN`, which does not work through PgBouncer's transaction mode.
+
+## Recovery and sign-in (P3)
+
+| Part | What there is now | Tested by |
+|---|---|---|
+| Backups | Restored at once as a check, encrypted for a key that is elsewhere, sent to any storage | `scripts/check_backup.sh`: everything lost but the copy and the key |
+| Vault | `rotate` replaces its keys. In a cloud, its key service unlocks it, with three copies | `scripts/check_vault.py`, with a second Vault as the key service |
+| Keycloak | `charts/idp-keycloak`: production mode, no test users, a second factor for everybody, administration not public | `scripts/check_keycloak.py` starts it as the chart says |
+| Sessions | End all of one's own or of a person, disable a person, get an administrator back | `test_auth.py` |
+| Settings | The API refuses to start with a real address and without https | `test_auth.py` |
+| The platform's chart | More copies under load, spread over zones, and a refusal if the database has too few connections | `scripts/check_charts.sh` |
+
+**No sign-out after a while without activity.** The portal asks for news by itself, so every open page would look active. A session ends after 8 hours in any case.
+
+**Still open:** databases that services asked for live only in the cluster and have no backup. In the cloud they are switched off until they do.
+
+## Google Cloud (P4)
+
+[The guide](../operations/google-cloud.md) lists the parts. Decisions:
+
+| Question | Answer |
+|---|---|
+| Which gateway? | The same as locally. Releases move traffic with it, and that is what was tested |
+| Cloud SQL or a database in the cluster? | Cloud SQL. It goes back to any minute, and it survives the cluster |
+| How does GitHub sign in? | As itself, only from `main`, only in an environment that waits for a person. No key exists |
+| How does the cluster sign in? | Each account by its name. No key exists |
+| Who can reach the control plane? | It has no address. Google asks who is there first |
+
+`scripts/check_google.py` builds all three installations, checks 237 objects and looks for anything that only works on one computer.
+
+**It found a fault in our own checks.** `scripts/test_terraform.sh` said PASS for a folder without tests, whatever was wrong in it. It no longer does, and every folder that existed before is valid.

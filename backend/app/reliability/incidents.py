@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import notifications
 from app.applications.models import Service
 from app.audit.service import record
 from app.deployments.models import ConfigVersion, Deployment, ServiceEnvironment
@@ -121,6 +122,8 @@ def open_incident(session: Session, place: ServiceEnvironment, *, title: str, le
     note(session, incident, "state", f"Detected: {title}", at=now, actor=who)
     record(session, actor, "incident.opened", "incident", incident.id,
            after={"place": place.namespace, "severity": level, "title": title[:200]})  # fmt: skip
+    service, _, environment = place.namespace.rpartition("-")
+    notifications.incident(session, incident, service, environment)
     return incident
 
 

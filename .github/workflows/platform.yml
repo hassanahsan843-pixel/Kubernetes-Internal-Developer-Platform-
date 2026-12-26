@@ -21,7 +21,6 @@ jobs:
       - run: .venv/bin/python scripts/check_slo_rules.py
       - run: .venv/bin/python scripts/check_usage.py
       - run: .venv/bin/python scripts/check_policies.py
-      - run: sh scripts/test_terraform.sh
       - name: Chart renders for every service
         run: |
           image="ghcr.io/example/app@sha256:$(printf 'a%.0s' {1..64})"
@@ -29,6 +28,37 @@ jobs:
             docker run --rm -v "$PWD:/w:ro" -w /w alpine/helm:4.3.3@sha256:7a67b35df96f2ebc295072d4748a82853224c8ea70eed5aaddc107482d0589ba \
               template app charts/idp-service -f "$file" --set image="$image" > /dev/null
           done
+
+  cloud:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions: {contents: read}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: {version: "0.13.7", enable-cache: false}
+      - run: uv venv --python 3.14 && uv pip install -r tests/unit/requirements.txt
+      - run: sh scripts/test_terraform.sh
+      - run: .venv/bin/python scripts/check_google.py
+
+  # Lose everything and get it back, unlock Vault in both ways, and sign in as in production.
+  recovery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {contents: read}
+    strategy:
+      fail-fast: false
+      matrix: {part: [backup.sh, vault.py, keycloak.py]}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: {version: "0.13.7", enable-cache: false}
+      - run: uv venv --python 3.14 && uv pip install -r tests/unit/requirements.txt
+      - env: {PART: "${{ matrix.part }}"}
+        run: |
+          case "$PART" in *.sh) sh "scripts/check_$PART" ;; *) .venv/bin/python "scripts/check_$PART" ;; esac
 
   security:
     runs-on: ubuntu-24.04
@@ -147,7 +177,7 @@ jobs:
   # The one check that GitHub asks for before a merge. A job that was skipped or stopped is no pass.
   all-checks:
     if: always()
-    needs: [checks, security, compatibility, backend, contract, portal, templates, model]
+    needs: [checks, cloud, recovery, security, compatibility, backend, contract, portal, templates, model]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:

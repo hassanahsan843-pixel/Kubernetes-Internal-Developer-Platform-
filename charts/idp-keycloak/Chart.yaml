@@ -1,0 +1,4 @@
+apiVersion: v2
+name: idp-keycloak
+description: Keycloak for a platform that people reach from outside, without test users
+version: 1.0.0

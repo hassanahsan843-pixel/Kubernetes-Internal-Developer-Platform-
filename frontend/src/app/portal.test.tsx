@@ -18,7 +18,7 @@ const DEVELOPER = {
   permissions: { "catalog.read": "team", "catalog.write": "team" },
 };
 
-type Reply = { status?: number; body?: unknown; etag?: string } | "offline";
+type Reply = { status?: number; body?: unknown; etag?: string } | "offline" | "damaged";
 let replies: Record<string, Reply>;
 let sent: { method: string; path: string; headers: Headers; body: unknown }[];
 let client: QueryClient;
@@ -39,6 +39,7 @@ beforeEach(() => {
     const reply = replies[`${init.method} ${path}`];
     if (!reply) throw new Error(`unexpected ${init.method} ${path}`);
     if (reply === "offline") throw new TypeError("offline");
+    if (reply === "damaged") return new Response("<html>Please sign in to the hotel network", { headers: { "content-type": "application/json" } });
     return Response.json(reply.body ?? null, { status: reply.status ?? 200, headers: { etag: reply.etag ?? "" } });
   });
 });
@@ -87,6 +88,24 @@ test("a failed first load shows the reason and a reference, never an empty list"
   open("/applications");
   expect((await screen.findByRole("alert")).textContent).toMatch(/database is unavailable.*ref-1/);
   expect(screen.queryByText(/No applications yet/)).toBeNull();
+});
+
+test("an answer that is no answer is never shown as an empty list", async () => {
+  replies["GET /applications"] = "damaged";
+  open("/applications");
+  expect(await screen.findByText(/could not be read/)).toBeTruthy();
+});
+
+test("an administrator can sign a person out everywhere and disable them", async () => {
+  replies["GET /me"] = { body: { ...DEVELOPER, permissions: { ...DEVELOPER.permissions, "access.manage": "any" } } };
+  replies["GET /users"] = { body: { items: [{ id: "u2", name: "Ann", email: "ann@idp.test", active: true, roles: ["developer"] }], next_cursor: null } };
+  replies["DELETE /users/u2/sessions"] = { body: {} };
+  replies["PUT /users/u2/active"] = { body: {} };
+  const user = open("/settings");
+  await user.click(await screen.findByRole("button", { name: "Sign out Ann everywhere" }));
+  await waitFor(() => expect(sent.some((r) => r.method === "DELETE")).toBe(true));
+  await user.click(screen.getByRole("button", { name: "Disable Ann" }));
+  await waitFor(() => expect(sent.find((r) => r.method === "PUT")?.body).toEqual({ active: false }));
 });
 
 test("resending after a lost connection reuses the key; corrected input gets a new one", async () => {
@@ -429,6 +448,7 @@ test("missing numbers and silent monitoring are never shown as healthy", async (
   replies["GET /environments"] = { body: [{ slug: "production", name: "Production", description: "", requires_approval: true }] };
   replies["GET /monitoring"] = { body: [{ service_id: "s1", service: "shop-api", application: "Shop", rate: null, errors: null, p95: null }] };
   replies["GET /monitoring/missing"] = { body: ["idp-platform"] };
+  replies["GET /monitoring/alerts"] = { body: ["Images in use have not been scanned for three days"] };
   open("/monitoring");
   await screen.findByText("No data");
   await screen.findByText(/Not measured for at least 5 minutes: idp-platform/);

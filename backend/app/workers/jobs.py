@@ -8,11 +8,13 @@ import logging
 import uuid
 from datetime import timedelta
 
+import httpx
 import procrastinate
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app import models as _models  # noqa: F401
+from app import notifications
 from app.applications.models import Application
 from app.audit.service import record
 from app.auth.models import LoginSession
@@ -157,6 +159,14 @@ def poll_pipelines(timestamp: int) -> None:
         everything = timestamp % 120 < 30
         for service in session.scalars(pipelines.tracked(active_only=not everything)):
             enqueue_once(session, sync_pipelines, f"sync:{service.id}", service_id=str(service.id))
+
+
+@jobs.task(name="notify.send", retry=_retry)
+def notify(text: str) -> None:
+    try:
+        notifications.send(text)
+    except httpx.HTTPError as error:  # its text names the address, which is a secret
+        raise RuntimeError(f"not announced: {type(error).__name__}") from None
 
 
 def _known_as(name: str) -> None:

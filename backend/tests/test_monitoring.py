@@ -81,7 +81,15 @@ def span(namespace, name, number, *, parent=None, failed=False):
 def fake(monkeypatch):
     settings, fake = get_settings(), Monitoring()
     monkeypatch.setattr(settings, "cluster_url", "https://cluster.invalid")
-    for name in ("numbers", "overview", "not_measured", "logs", "traces", "trace"):
+    for name in (
+        "numbers",
+        "overview",
+        "not_measured",
+        "platform_alerts",
+        "logs",
+        "traces",
+        "trace",
+    ):
         real = getattr(sources, name)
         monkeypatch.setattr(router.sources, name,
                             partial(real, cluster=fake.client))  # fmt: skip
@@ -285,3 +293,21 @@ def test_metrics_describe_the_queue_and_need_no_login(signed_in):
     assert "INVENTED" not in text
     assert 'idp_jobs_waiting{queue="default"}' in text
     assert "idp_workers_alive" in text and "idp_http_request_duration_seconds" in text
+
+
+def test_trouble_of_the_platform_is_told_in_words(monkeypatch):
+    def one(state, scope, summary):
+        return {"state": state, "labels": {"scope": scope}, "annotations": {"summary": summary}}
+
+    alerts = [one("firing", "platform", "b"), one("pending", "platform", "c"),
+              one("firing", "", "a service"), one("firing", "platform", "a")]  # fmt: skip
+    rules = {"data": {"groups": [{"rules": [{"alerts": alerts}, {"name": "a record"}]}]}}
+
+    class Api:
+        __enter__ = lambda self: self  # noqa: E731
+        __exit__ = lambda *_: None  # noqa: E731
+
+        def get(self, path, **_):
+            return rules if path.endswith("/rules") else None
+
+    assert sources.platform_alerts(Api) == ["a", "b"]

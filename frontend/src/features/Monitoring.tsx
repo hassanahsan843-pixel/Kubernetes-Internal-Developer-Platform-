@@ -49,6 +49,7 @@ export function Monitoring({ me }: { me: Me }) {
     queryKey: ["monitoring", environment], queryFn: () => get<Health[]>(`/monitoring?environment=${encodeURIComponent(environment)}`), refetchInterval: 10_000,
   });
   const missing = useQuery({ queryKey: ["missing"], queryFn: () => get<string[]>("/monitoring/missing"), refetchInterval: 60_000 });
+  const care = useQuery({ queryKey: ["platform-alerts"], queryFn: () => get<string[]>("/monitoring/alerts"), refetchInterval: 60_000 });
   return (
     <>
       <Title action={
@@ -63,6 +64,12 @@ export function Monitoring({ me }: { me: Me }) {
         <p role="status" className="border-warn text-warn mb-4 border-l-4 py-1 pl-3">
           Not measured for at least 5 minutes: {missing.data.join(", ")}. Nobody would notice trouble there. Tell the platform team.
         </p>
+      )}
+      {!!care.data?.length && (
+        <div role="status" className="border-warn text-warn mb-4 border-l-4 py-1 pl-3">
+          <p>The platform itself needs care:</p>
+          <ul className="list-disc pl-5">{care.data.map((text) => <li key={text}>{text}</li>)}</ul>
+        </div>
       )}
       <Loaded query={query}>
         {(services) => services.length === 0 ? (
@@ -86,7 +93,7 @@ export function Monitoring({ me }: { me: Me }) {
       </Loaded>
       {can(me, "jobs.manage") && (
         <p className="text-muted mt-6">
-          Dashboards for the cluster and the platform itself are in <a className="link" href="http://grafana.idp.localhost:28080/dashboards">Grafana</a>.
+          Dashboards for the cluster and the platform itself are in {location.hostname === "localhost" ? <a className="link" href="http://grafana.idp.localhost:28080/dashboards">Grafana</a> : "Grafana, for those with access to the cluster"}.
         </p>
       )}
     </>

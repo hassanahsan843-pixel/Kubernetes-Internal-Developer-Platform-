@@ -12,7 +12,7 @@ from contextvars import ContextVar
 from opentelemetry import trace
 from prometheus_client import Histogram
 
-from app.core.db import AT_ONCE
+from app.core.config import get_settings
 
 correlation_id: ContextVar[str] = ContextVar("correlation_id", default="")
 _VALID = re.compile(r"[A-Za-z0-9-]{8,64}")
@@ -64,7 +64,7 @@ class RequestContext:
         # A request takes a connection first and a thread afterwards. If more came in than there
         # are connections, those that wait for one would hold all threads, and those that have
         # one could not go on. So the others wait here, where they hold nothing.
-        self.turns = asyncio.Semaphore(AT_ONCE)
+        self.turns = asyncio.Semaphore(get_settings().database_connections)
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":

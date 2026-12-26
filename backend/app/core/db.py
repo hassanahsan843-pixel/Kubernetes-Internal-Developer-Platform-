@@ -24,7 +24,7 @@ class Record(Base):
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
 
 
-AT_ONCE = 10  # requests of one process. Each needs one connection and one thread
+SPARE = 3  # connections for health checks, which do not wait in line
 
 
 @lru_cache
@@ -32,10 +32,14 @@ def get_engine() -> Engine:
     return create_engine(
         get_settings().sqlalchemy_url,
         pool_pre_ping=True,
-        pool_size=AT_ONCE,
-        max_overflow=3,  # health checks do not wait in line
+        pool_size=get_settings().database_connections,
+        max_overflow=SPARE,
         pool_timeout=5,
-        connect_args={"connect_timeout": 5, "options": "-c statement_timeout=15000"},
+        connect_args={
+            "connect_timeout": 5,
+            "application_name": "idp",
+            "options": "-c statement_timeout=15000",
+        },
     )
 
 

@@ -1,0 +1,8 @@
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+replacements:
+  - source: {kind: ConfigMap, name: installation, fieldPath: data.domain}
+    targets:
+      - select: {kind: ValidatingPolicy, name: restrict-public-routes}
+        fieldPaths: [spec.variables.0.expression]
+        options: {delimiter: "'", index: 1}

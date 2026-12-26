@@ -22,3 +22,27 @@ spec:
           annotations:
             summary: Prometheus gets no numbers from {{ or $labels.app $labels.job "the platform" }}
             runbook: docs/operations/recovery.md
+---
+# Trouble of the platform itself that slowly becomes an outage. The portal shows these too.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata: {name: platform-care, namespace: monitoring}
+spec:
+  groups:
+    - name: platform-care
+      rules:
+        - alert: DatabaseNearlyFull
+          expr: max(sum by (instance) (idp_database_connections)) / max(idp_database_connections_limit) > 0.8
+          for: 5m
+          labels: {scope: platform}
+          annotations: {summary: The platform's database has hardly any free connection, runbook: docs/operations/recovery.md}
+        - alert: JobsNotDone
+          expr: max by (queue) (idp_jobs_oldest_waiting_seconds) > 300
+          for: 5m
+          labels: {scope: platform}
+          annotations: {summary: "Background work has been waiting for minutes, so releases stand still", runbook: docs/operations/recovery.md}
+        - alert: ScansOverdue
+          expr: max(idp_scans_overdue) > 0
+          for: 1h
+          labels: {scope: platform}
+          annotations: {summary: Images in use have not been scanned for three days, runbook: docs/operations/recovery.md}

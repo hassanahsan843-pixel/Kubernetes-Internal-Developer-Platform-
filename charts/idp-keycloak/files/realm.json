@@ -1,0 +1,48 @@
+{
+  "realm": "idp",
+  "enabled": true,
+  "sslRequired": "all",
+  "registrationAllowed": false,
+  "editUsernameAllowed": false,
+  "bruteForceProtected": true,
+  "failureFactor": 10,
+  "accessTokenLifespan": 300,
+  "ssoSessionMaxLifespan": 28800,
+  "clients": [
+    {
+      "clientId": "idp-portal",
+      "enabled": true,
+      "publicClient": false,
+      "secret": "${IDP_OIDC_CLIENT_SECRET}",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "${IDP_PUBLIC_URL}/api/v1/auth/callback"
+      ],
+      "webOrigins": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "${IDP_PUBLIC_URL}/login"
+      }
+    }
+  ],
+  "passwordPolicy": "length(12) and notUsername and notEmail and passwordHistory(3)",
+  "ssoSessionIdleTimeout": 3600,
+  "revokeRefreshToken": true,
+  "eventsEnabled": true,
+  "adminEventsEnabled": true,
+  "eventsExpiration": 2592000,
+  "requiredActions": [
+    {
+      "alias": "CONFIGURE_TOTP",
+      "name": "Configure OTP",
+      "providerId": "CONFIGURE_TOTP",
+      "enabled": true,
+      "defaultAction": true,
+      "priority": 10,
+      "config": {}
+    }
+  ]
+}

@@ -1,4 +1,13 @@
 {{- $name := .Release.Name }}
+{{- $scaled := .Values.api.autoscaling.enabled }}
+{{- $most := int .Values.api.replicas }}
+{{- if $scaled }}{{ $most = max $most (int .Values.api.autoscaling.max) }}{{ end }}
+{{- /* Each process keeps 3 spare ones, a worker's queue takes 5, and a release adds one copy of each. */}}
+{{- $each := add 3 (int (.Values.settings.IDP_DATABASE_CONNECTIONS | default "10")) }}
+{{- $needed := add (mul (add1 $most) $each) (mul (add1 (int .Values.worker.replicas)) (add $each 5)) 1 (int .Values.database.others) }}
+{{- if gt $needed (int64 .Values.database.maxConnections) }}
+{{- fail (printf "%d copies of the API and %d workers can open %d connections, but the database allows %d" $most (int .Values.worker.replicas) $needed (int .Values.database.maxConnections)) }}
+{{- end }}
 {{- range $part := list "api" "portal" "worker" }}
 {{- $size := index $.Values $part }}
 {{- $backend := ne $part "portal" }}
@@ -7,7 +16,9 @@ apiVersion: apps/v1
 kind: Deployment
 metadata: {name: {{ $name }}-{{ $part }}, labels: {app: {{ $name }}-{{ $part }}}}
 spec:
+  {{- if not (and (eq $part "api") $scaled) }}
   replicas: {{ $size.replicas }}
+  {{- end }}
   revisionHistoryLimit: 3
   strategy: {rollingUpdate: {maxUnavailable: 0, maxSurge: 1}}
   selector: {matchLabels: {app: {{ $name }}-{{ $part }}}}
@@ -20,6 +31,10 @@ spec:
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: {matchLabels: {app: {{ $name }}-{{ $part }}}}
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
           whenUnsatisfiable: ScheduleAnyway
           labelSelector: {matchLabels: {app: {{ $name }}-{{ $part }}}}
       containers:
@@ -49,6 +64,7 @@ metadata: {name: {{ $name }}-{{ $part }}}
 spec:
   selector: {app: {{ $name }}-{{ $part }}}
   ports: [{name: http, port: 80, targetPort: http}]
+{{- end }}
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget
@@ -57,6 +73,18 @@ spec:
   maxUnavailable: 1
   selector: {matchLabels: {app: {{ $name }}-{{ $part }}}}
 {{- end }}
+{{- if $scaled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: {name: {{ $name }}-api}
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: {{ $name }}-api}
+  minReplicas: {{ .Values.api.replicas }}
+  maxReplicas: {{ $most }}
+  metrics: [{type: Resource, resource: {name: cpu, target: {type: Utilization, averageUtilization: {{ .Values.api.autoscaling.cpu_percent }}}}}]
+  # Up at once, down slowly: visitors often come back.
+  behavior: {scaleDown: {stabilizationWindowSeconds: 300}}
 {{- end }}
 ---
 apiVersion: gateway.networking.k8s.io/v1
